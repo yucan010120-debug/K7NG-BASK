@@ -1,21 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-K7NG EXTRAS  —  plug-in do bot.py (não precisa mexer no resto do código)
-
-O QUE ELE ADICIONA / CORRIGE
-  1) LOGS no estilo Loritta (mensagem editada/apagada, perfil com foto antiga x nova, cargos, canais,
-     convites, emojis, voz, enquetes, eventos, AutoMod do Discord, webhooks...), cada um no seu canal,
-     criados sozinhos dentro da categoria CATEGORIA_LOGS.
-  2) AutoMod do bot: os 4 canais (all/spam/links/profile) viram UM só: #logs-automod.
-  3) SORTEIOS com painel de abas (igual Loritta): Aparência, Geral, Cargos, Entradas Extras,
-     Requisitos (ex.: mínimo de mensagens enviadas HOJE) e Miscelânea. Participação por botão.
-  4) SERVER STATS: categoria com canais de voz travados (data, membros, boosts, em call...).
-  5) Remove o anti-spam de emoji e corrige o XP (faltavam as configurações dele no bot.py).
-
-COMO LIGAR (2 linhas, no FINAL do bot.py, logo antes de `bot.run(TOKEN)`):
-        import k7ng_extras
-        k7ng_extras.instalar(globals())
-"""
 import asyncio
 import datetime
 import random
