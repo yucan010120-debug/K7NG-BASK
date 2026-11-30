@@ -221,7 +221,7 @@ Patrocionio:
 
 Lembre-se: Nossa equipe está pronta para investigar e resolver qualquer situação de forma rápida e justa. Sua privacidade será respeitada durante todo o processo!"""
 TICKET_PAINEL_RODAPE = "Atendimento Oficial K7NG"
-IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1519742551488467184/1573518663296880792/file_000000002904820e87bbd755ad1aec09.png?ex=6b024cf3&is=6b00fb73&hm=070e56fafc298f96384f399be9f4577cdb63bf8d04089f04531a97515987616f"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
+IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963737737371728/file_0000000076c8820ea907c48aa96bda97.png?ex=6b0ed56d&is=6b0d83ed&hm=59e52355b6c0a7f9cb102ce7452ac42efe7e926ad0db7bd417e64743d89c2e7f&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
 MINIATURA_PAINEL_TICKETS = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 IMAGEM_TICKET_ABERTO = ""           # 🖼️ imagem dentro do ticket, na mensagem de abertura (opcional)
 TICKET_MENU_PLACEHOLDER = "Selecione o setor do suporte..."
@@ -290,7 +290,7 @@ BOOSTER_VANTAGENS = [                                              # uma vantage
     "Permissões Extras: Mais liberdade nos chats (emojis, figurinhas e links).",
 ]
 BOOSTER_COR = 0xE91EC8              # cor da barra do painel (rosa/magenta)
-IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1519742551488467184/1573519202159951992/file_00000000e0f0820e8101682a83fed156.png?ex=6b024d74&is=6b00fbf4&hm=40dab6f302b7fec18e3f4702933826d3fb1b406e5e141bd40661634a72083b3f"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo das vantagens (cole o link da imagem)
+IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963738127568966/file_000000005e04820e933a8b3979f24b9d.png?ex=6b0ed56d&is=6b0d83ed&hm=5b5de0a537215e7aae42c179235630918429352dfe3c4e041de81bec17506284&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo das vantagens (cole o link da imagem)
 MINIATURA_PAINEL_BOOSTER = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 SORTEIO_PESO_BOOSTER = 3            # nos sorteios, booster tem X vezes mais chance (1 = igual aos outros). Combine com o texto acima!
 
@@ -313,7 +313,7 @@ BOAS_VINDAS_LINHAS = [
     "💎 Quer vantagens exclusivas? Vire booster e confira em {booster}!",
     "Aproveita e se diverte! Você é o membro nº **{membros}**. 🚀",
 ]
-BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1519742551488467184/1573519623738097704/file_000000003d98820eace23d2a69fcfbc9.png?ex=6b024dd8&is=6b00fc58&hm=ba873abec4a7ef56d4486004664576b4b6c0e4261d546c7d2d93970d872d356d"         # 🖼️ ESPAÇO PARA IMAGEM: link de um banner fixo. Se vazio e BOAS_VINDAS_CARTAO=True, o bot desenha um cartão com a foto do membro
+BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963738559586344/file_00000000dc90820ebfbba9996c594ea5.png?ex=6b0ed56d&is=6b0d83ed&hm=0c01e1fb258a38b847e196c4ec29c754269382249ae077642ab6cfd9cac95dae&"         # 🖼️ ESPAÇO PARA IMAGEM: link de um banner fixo. Se vazio e BOAS_VINDAS_CARTAO=True, o bot desenha um cartão com a foto do membro
 BOAS_VINDAS_CARTAO = True
 BOAS_VINDAS_DM = ""             # (opcional) mensagem enviada no privado do membro. Vazio = não envia. Aceita as mesmas variáveis
 BOAS_VINDAS_APAGAR_SEG = 0      # apagar a mensagem de boas-vindas depois de X segundos (0 = nunca)
