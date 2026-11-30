@@ -1,3 +1,21 @@
+# -*- coding: utf-8 -*-
+"""
+K7NG EXTRAS  —  plug-in do bot.py (não precisa mexer no resto do código)
+
+O QUE ELE ADICIONA / CORRIGE
+  1) LOGS no estilo Loritta (mensagem editada/apagada, perfil com foto antiga x nova, cargos, canais,
+     convites, emojis, voz, enquetes, eventos, AutoMod do Discord, webhooks...), cada um no seu canal,
+     criados sozinhos dentro da categoria CATEGORIA_LOGS.
+  2) AutoMod (do bot e do Discord): TUDO vai para o #logs-geral. Os canais de automod deixam de existir.
+  3) SORTEIOS com painel de abas (igual Loritta): Aparência, Geral, Cargos, Entradas Extras,
+     Requisitos (ex.: mínimo de mensagens enviadas HOJE) e Miscelânea. Participação por botão.
+  4) SERVER STATS: categoria com canais de voz travados (data, membros, boosts, em call...).
+  5) Remove o anti-spam de emoji e corrige o XP (faltavam as configurações dele no bot.py).
+
+COMO LIGAR (2 linhas, no FINAL do bot.py, logo antes de `bot.run(TOKEN)`):
+        import k7ng_extras
+        k7ng_extras.instalar(globals())
+"""
 import asyncio
 import datetime
 import random
@@ -10,7 +28,7 @@ from typing import Optional
 import discord
 from discord import app_commands
 from discord.ext import tasks
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 # ======================================================================
 # ⚙️ CONFIGURAÇÃO (é só aqui que você mexe)
@@ -18,6 +36,9 @@ from PIL import Image, ImageDraw
 # Categoria (ou qualquer canal dentro dela) onde o bot cria os canais de log novos.
 CATEGORIA_LOGS = 1475143376973205726
 CRIAR_CANAIS_AO_LIGAR = True      # True = ao ligar, o bot já cria os canais de log que faltam
+TUDO_NO_GERAL = False             # True = TODOS os logs novos vão para o mesmo canal do "geral" (nenhum canal novo é criado)
+CARTAO_MENSAGEM = True            # imagem estilo Loritta no fim dos logs de mensagem editada/apagada
+RELATORIO_AO_LIGAR = True         # ao ligar, o bot manda no #logs-geral um relatório do que carregou (ou falhou)
 
 LOG_MENSAGEM_SEM_CACHE = True     # avisa quando apagam mensagem antiga (que o bot não guardou o texto)
 LOG_VOTOS_ENQUETE = True          # registra cada voto/remoção de voto nas enquetes
@@ -28,7 +49,6 @@ LOG_VOTOS_ENQUETE = True          # registra cada voto/remoção de voto nas enq
 LOGS_NOVOS = {
     "moderacao": (0, "logs-moderacao", "Limpezas, modo lento, lockdown, raid e outras ações de moderação."),
     "antinuke":  (0, "logs-antinuke",  "Anti-nuke, anti-raid, bots barrados e permissões perigosas bloqueadas."),
-    "automod":   (0, "logs-automod",   "Tudo que o automod fez (spam, links, convites, palavrões, perfil) + AutoMod do Discord."),
     "convites":  (0, "logs-convites",  "Convites criados e apagados."),
     "cargos":    (0, "logs-cargos",    "Cargos criados, editados (nome, cor, permissões) e apagados."),
     "canais":    (0, "logs-canais",    "Canais, tópicos (threads) e permissões de canais."),
@@ -38,7 +58,7 @@ LOGS_NOVOS = {
     "webhooks":  (0, "logs-webhooks",  "Webhooks, integrações e apps."),
 }
 # Os 4 canais de automod antigos deixam de ser usados (apague os canais antigos à mão se quiser).
-LOGS_ANTIGOS_REMOVIDOS = ("automod_all", "automod_spam", "automod_links", "automod_profile")
+LOGS_ANTIGOS_REMOVIDOS = ("automod_all", "automod_spam", "automod_links", "automod_profile", "automod")
 
 # ---------- Configurações do XP que estavam FALTANDO no bot.py (só valem se o bot.py não tiver as dele) ----------
 XP_PADROES = {
@@ -59,6 +79,7 @@ SORTEIO_COR_PADRAO = 0x29A6FE
 STATS_TITULO = "📊 SERVER STATS 📊"
 STATS_CONVITE = ""                   # Ex.: ".gg/k7ng". Vazio = usa o convite personalizado do servidor (se tiver) ou não cria
 STATS_USAR_PRESENCAS = False         # 🟢 online / ⛔ ocupado / 🌙 ausente. Precisa ligar "Presence Intent" no Portal E no bot.py (veja o aviso)
+STATS_AUTO_CRIAR = True               # cria a categoria de stats sozinho na primeira vez que o bot liga (depois use /stats)
 STATS_INTERVALO_MIN = 10             # de quanto em quanto tempo atualiza (o Discord só deixa renomear canal ~2x a cada 10 min)
 
 FUSO = datetime.timezone(datetime.timedelta(hours=-3))   # horário de Brasília
@@ -75,6 +96,7 @@ _NOMES_DO_BOT = [
 ]
 _ORIG = {}   # funções originais do bot.py que a gente "embrulha" (dar_xp, finalizar_sorteio)
 _NS = {}
+_STATUS = {}   # etapa da instalação -> 'ok' ou o erro
 
 
 def _injetar(ns):
@@ -345,9 +367,149 @@ async def _log_troca_avatar(usuario, antigo, novo, titulo):
             print(f"[Aviso] Não consegui desenhar o cartão de troca de avatar: {e!r}")
     if arquivo is None:
         miniatura, imagem = antigo.url, novo.url
-    campos = [("Foto antiga", f"[abrir]({antigo.url})", True), ("Foto nova", f"[abrir]({novo.url})", True)]
+    campos = [("Apelido", f"`{getattr(usuario, 'display_name', usuario.name)}`", True),
+              ("Foto antiga", f"[abrir]({antigo.url})", True), ("Foto nova", f"[abrir]({novo.url})", True)]
     await enviar_log(guild, "membros", titulo, "", campos, COR_AMARELA, usuario=usuario, arquivo=arquivo,
                      imagem=imagem, miniatura=miniatura)
+
+
+# ======================================================================
+# 🖼️ CARTÃO DA MENSAGEM (a imagem que a Loritta põe no fim do log: mensagem + IDs)
+# ======================================================================
+def _fonte_normal(tamanho):
+    for nome in ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf", "arial.ttf", "Helvetica.ttc"):
+        try:
+            return ImageFont.truetype(nome, tamanho)
+        except Exception:
+            continue
+    return _fonte(tamanho)
+
+
+def _fonte_negrito(tamanho):
+    for nome in ("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf"):
+        try:
+            return ImageFont.truetype(nome, tamanho)
+        except Exception:
+            continue
+    return _fonte_normal(tamanho)   # sem negrito: usa a normal (que tem acento) em vez da fonte padrão
+
+
+def _texto_cartao(texto):
+    """Tira o que a fonte não desenha (emoji, caracteres invisíveis) e troca menções/emojis customizados por texto."""
+    texto = re.sub(r'<a?:(\w+):\d+>', r':\1:', texto or "")
+    texto = re.sub(r'<@[!&]?\d+>', '@alguém', texto)
+    texto = re.sub(r'<#\d+>', '#canal', texto)
+    texto = unicodedata.normalize("NFC", texto)
+    return "".join(c for c in texto if c == "\n" or (ord(c) <= 0xFFFF and unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Mn")))
+
+
+def _cortar_px(desenho, texto, fonte, largura):
+    if desenho.textlength(texto, font=fonte) <= largura:
+        return texto
+    while len(texto) > 1 and desenho.textlength(texto + "…", font=fonte) > largura:
+        texto = texto[:-1]
+    return texto + "…"
+
+
+def _quebrar_linhas(desenho, texto, fonte, largura, max_linhas):
+    linhas = []
+    for paragrafo in texto.split("\n"):
+        atual = ""
+        for palavra in paragrafo.split(" "):
+            teste = (atual + " " + palavra) if atual else palavra
+            if desenho.textlength(teste, font=fonte) <= largura:
+                atual = teste
+                continue
+            if atual:
+                linhas.append(atual)
+            while desenho.textlength(palavra, font=fonte) > largura and len(palavra) > 1:
+                i = len(palavra)
+                while i > 1 and desenho.textlength(palavra[:i], font=fonte) > largura:
+                    i -= 1
+                linhas.append(palavra[:i])
+                palavra = palavra[i:]
+            atual = palavra
+        linhas.append(atual)
+    cortou = len(linhas) > max_linhas
+    if cortou:
+        linhas = linhas[:max_linhas]
+        linhas[-1] = linhas[-1][:-1] + "…"
+    return linhas, cortou
+
+
+def _avatar_redondo(dados, tam):
+    img = None
+    if dados:
+        try:
+            img = Image.open(BytesIO(dados)).convert("RGBA").resize((tam, tam))
+        except Exception:
+            img = None
+    if img is None:
+        img = Image.new("RGBA", (tam, tam), (88, 101, 242, 255))
+    mascara = Image.new("L", (tam, tam), 0)
+    ImageDraw.Draw(mascara).ellipse((0, 0, tam - 1, tam - 1), fill=255)
+    saida = Image.new("RGBA", (tam, tam), (0, 0, 0, 0))
+    saida.paste(img, (0, 0), mascara)
+    return saida
+
+
+def desenhar_cartao_mensagem(avatar, nome, quando, texto, cabecalho, ids, cor):
+    """Cartão escuro estilo Discord: cabeçalho, a mensagem numa caixa com foto/nome/hora e os IDs embaixo."""
+    largura, margem, av = 780, 22, 44
+    f_cab, f_nome, f_hora = _fonte_normal(15), _fonte_negrito(19), _fonte_normal(13)
+    f_txt, f_rot, f_val = _fonte_normal(18), _fonte_negrito(13), _fonte_normal(15)
+    medidor = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    x_texto = margem + 16 + av + 14
+    larg_texto = largura - margem - 16 - x_texto
+    linhas, _ = _quebrar_linhas(medidor, _texto_cartao(texto) or "(mensagem sem texto)", f_txt, larg_texto, 12)
+    h_caixa = max(16 + av + 16, 44 + 24 * len(linhas) + 12)
+    itens = list(ids.items())
+    h_ids = ((len(itens) + 1) // 2) * 42
+    altura = 6 + margem + 20 + 12 + h_caixa + 20 + h_ids + 30
+    img = Image.new("RGB", (largura, altura), (30, 31, 34))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, largura, 5), fill=((cor >> 16) & 255, (cor >> 8) & 255, cor & 255))
+    y = 6 + margem
+    d.text((margem, y), _cortar_px(d, _texto_cartao(cabecalho).replace("\n", " "), f_cab, largura - 2 * margem),
+           font=f_cab, fill=(148, 155, 164))
+    y += 20 + 12
+    d.rounded_rectangle((margem, y, largura - margem, y + h_caixa), radius=10, fill=(43, 45, 49))
+    foto = _avatar_redondo(avatar, av)
+    img.paste(foto, (margem + 16, y + 16), foto)
+    nome_txt = _cortar_px(d, _texto_cartao(nome) or "usuário", f_nome, larg_texto - 170)
+    d.text((x_texto, y + 14), nome_txt, font=f_nome, fill=(255, 255, 255))
+    d.text((x_texto + d.textlength(nome_txt, font=f_nome) + 12, y + 19), quando, font=f_hora, fill=(148, 155, 164))
+    for i, linha in enumerate(linhas):
+        d.text((x_texto, y + 44 + i * 24), linha, font=f_txt, fill=(219, 222, 225))
+    y += h_caixa + 20
+    coluna = (largura - 2 * margem) // 2
+    for i, (rotulo, valor) in enumerate(itens):
+        cx, cy = margem + (i % 2) * coluna, y + (i // 2) * 42
+        d.text((cx, cy), rotulo, font=f_rot, fill=(148, 155, 164))
+        d.text((cx, cy + 17), str(valor), font=f_val, fill=(219, 222, 225))
+    marca = "K7NG Security"
+    d.text((largura - margem - d.textlength(marca, font=f_rot), altura - 24), marca, font=f_rot, fill=(100, 106, 115))
+    saida = BytesIO()
+    img.save(saida, format="PNG")
+    return saida.getvalue()
+
+
+async def _arquivo_cartao(msg, texto, rotulo, cor):
+    """Gera o cartão da mensagem como anexo (ou None se não der: o log sai sem a imagem)."""
+    if not CARTAO_MENSAGEM:
+        return None
+    try:
+        avatar = await _ler_asset(msg.author.display_avatar)
+        ids = {"ID do usuário": msg.author.id, "ID do servidor": msg.guild.id,
+               "ID do canal": msg.channel.id, "ID da mensagem": msg.id}
+        cabecalho = f"{rotulo} no servidor {msg.guild.name} no canal #{getattr(msg.channel, 'name', '?')}"
+        quando = msg.created_at.astimezone(FUSO).strftime("%d/%m/%Y %H:%M")
+        png = await asyncio.get_running_loop().run_in_executor(
+            None, desenhar_cartao_mensagem, avatar, msg.author.display_name, quando, texto, cabecalho, ids, cor)
+        return discord.File(BytesIO(png), filename="mensagem.png")
+    except Exception as e:
+        print(f"[Aviso] Não consegui desenhar o cartão da mensagem: {e!r}")
+        return None
 
 
 # ======================================================================
@@ -412,7 +574,7 @@ async def log_automod(guild, membro, motivo, canal=None, texto=None, acao="Mensa
     ]
     if texto:
         campos.append(("Mensagem", bloco(texto, 800), False))
-    await enviar_log(guild, "automod", f"🤖 {membro.mention} foi pego pelo automod: **{motivo}**", "", campos,
+    await enviar_log(guild, "geral", f"🤖 {membro.mention} foi pego pelo automod: **{motivo}**", "", campos,
                      COR_AMARELA, usuario=membro, ids={"ID do canal": canal.id} if canal else None)
 
 
@@ -436,8 +598,10 @@ async def log_mensagem_apagada(guild, msg):
         await enviar_log(guild, "enquetes", f"📊 Uma enquete de {msg.author.mention} foi apagada",
                          "", campos, COR, usuario=msg.author, ids={"ID da mensagem": msg.id, "ID do canal": msg.channel.id})
         return
+    arquivo = await _arquivo_cartao(msg, msg.content, "Mensagem apagada", COR)
     await enviar_log(guild, "mensagens", f"🗑️ {msg.author.mention} teve uma mensagem de texto apagada", "", campos,
-                     COR, usuario=msg.author, ids={"ID da mensagem": msg.id, "ID do canal": msg.channel.id})
+                     COR, usuario=msg.author, ids={"ID da mensagem": msg.id, "ID do canal": msg.channel.id},
+                     arquivo=arquivo, imagem="attachment://mensagem.png" if arquivo else None)
 
 
 async def _log_apagada_sem_cache(guild, payload):
@@ -492,8 +656,10 @@ async def log_mensagem_editada(antes, depois):
         ("Antiga mensagem", bloco(antes.content, 900), False),
         ("Nova mensagem", bloco(depois.content, 900), False),
     ]
+    arquivo = await _arquivo_cartao(depois, depois.content, "Mensagem editada", COR_AMARELA)
     await enviar_log(depois.guild, "mensagens", f"📝 {depois.author.mention} editou uma mensagem de texto", "", campos,
-                     COR_AMARELA, usuario=depois.author, ids=ids)
+                     COR_AMARELA, usuario=depois.author, ids=ids,
+                     arquivo=arquivo, imagem="attachment://mensagem.png" if arquivo else None)
 
 
 async def log_apagadas_em_massa(guild, canal_id, mensagens_cache, total):
@@ -802,7 +968,7 @@ def _montar_auditoria(entry):
         campos = [("Regra", f"`{nome}`", True)]
         if n.endswith("update"):
             campos.append(("Mudanças", _descrever_mudancas(entry) or "—", False))
-        return "automod", f"🛡️ {quem} {rot} uma regra do AutoMod do Discord", campos, cor, None
+        return "geral", f"🛡️ {quem} {rot} uma regra do AutoMod do Discord", campos, cor, None
 
     # ---------- mensagens fixadas ----------
     if n in ("message_pin", "message_unpin"):
@@ -1021,7 +1187,7 @@ async def _ao_automod_discord(execution):
         campos.append(("Palavra detectada", f"`{cortar(str(palavra), 100)}`", True))
     if execution.content:
         campos.append(("Mensagem", bloco(execution.content, 700), False))
-    await enviar_log(guild, "automod", f"🛡️ {mencao} acionou o AutoMod do Discord", "", campos, COR_AMARELA, usuario=membro,
+    await enviar_log(guild, "geral", f"🛡️ {mencao} acionou o AutoMod do Discord", "", campos, COR_AMARELA, usuario=membro,
                      ids={"ID da regra": execution.rule_id})
 
 
@@ -1093,8 +1259,35 @@ _JA_LIGOU = False
 _BOTAO_PENDENTE = False
 
 
+def _sorteio_antigo(comando):
+    """True se o /sorteio criar que está no Discord ainda é o antigo (o antigo tinha a opção cargo_exigido)."""
+    try:
+        for sub in comando.options:
+            if getattr(sub, "name", "") == "criar":
+                return any(getattr(o, "name", "") == "cargo_exigido" for o in getattr(sub, "options", []))
+    except Exception:
+        pass
+    return False
+
+
+async def _verificar_comandos():
+    """Confere no Discord se /stats e o /sorteio criar novo existem; se não, sincroniza de novo e conta o que aconteceu."""
+    try:
+        existentes = {c.name: c for c in await bot.tree.fetch_commands(guild=GUILD_OBJ)}
+    except Exception as e:
+        return f"⚠️ Não consegui conferir os comandos no Discord (`{type(e).__name__}`)"
+    if "stats" in existentes and "sorteio" in existentes and not _sorteio_antigo(existentes["sorteio"]):
+        return "✅ Comandos novos no Discord: `/stats` e `/sorteio criar`"
+    try:
+        await bot.tree.sync(guild=GUILD_OBJ)
+        return ("🔄 Os comandos novos ainda não estavam no Discord, então sincronizei agora. "
+                "**Feche e abra o Discord** (ou aperte Ctrl+R) para eles aparecerem.")
+    except Exception as e:
+        return f"❌ O Discord RECUSOU os comandos: `{cortar(repr(e), 300)}`"
+
+
 async def _ao_ligar():
-    """Roda uma vez quando o bot fica pronto: cria os canais de log que faltam e liga o Server Stats."""
+    """Roda uma vez quando o bot fica pronto: cria os canais de log, confere os comandos, liga o Server Stats e manda o relatório."""
     global _JA_LIGOU
     if _JA_LIGOU:
         return
@@ -1104,17 +1297,53 @@ async def _ao_ligar():
     guild = _guild()
     if guild is None:
         return
+    relatorio = []
+    for nome, estado in _STATUS.items():
+        relatorio.append(f"✅ {nome}" if estado == "ok" else f"❌ {nome}: `{cortar(estado, 200)}`")
+    painel = "estilo Loritta (V2)" if _HAS_V2 else "clássico — atualize o discord.py para 2.6 ou mais para ficar igual ao da Loritta"
+    relatorio.append(f"🎛️ Painel de sorteio: {painel}")
+
     if CRIAR_CANAIS_AO_LIGAR:
+        criados = 0
         for tipo in LOGS_NOVOS:
             try:
                 bot.falha_log.pop(tipo, None)
+                existia = achar_canal_log_seguro(guild, tipo)
                 await obter_canal_log(guild, tipo, criar=True)
+                criados += 0 if existia else 1
             except Exception as e:
                 print(f"[Aviso] Extras: não consegui preparar o log '{tipo}': {e!r}")
             await asyncio.sleep(1)
+        if criados:
+            relatorio.append(f"📂 Criei {criados} canal(is) de log novo(s)")
+
+    relatorio.append(await _verificar_comandos())
+
+    if STATS_AUTO_CRIAR:
+        for _ in range(45):                       # espera o banco de dados carregar (até 90 s)
+            if bot.banco_carregado:
+                break
+            await asyncio.sleep(2)
+        dados = bot.banco.dados
+        if bot.banco_carregado and not dados.get("stats") and not dados.get("stats_auto"):
+            try:
+                await sincronizar_stats(guild)
+                dados["stats_auto"] = True
+                relatorio.append("📊 Server Stats criado automaticamente")
+            except Exception as e:
+                relatorio.append(f"❌ Server Stats não foi criado (`{type(e).__name__}`): o bot precisa de **Gerenciar Canais**")
     if not loop_stats.is_running():
         loop_stats.start()
-    print("[Extras] ✅ Logs estilo Loritta, sorteios com abas e Server Stats ativos.")
+    print("[Extras] " + " | ".join(r.replace("`", "") for r in relatorio))
+    if RELATORIO_AO_LIGAR:
+        await enviar_log(guild, "geral", "🧩 **K7NG Extras** carregado", "\n".join(relatorio), None, COR_VERDE)
+
+
+def achar_canal_log_seguro(guild, tipo):
+    try:
+        return _NS["achar_canal_log"](guild, tipo)
+    except Exception:
+        return None
 
 
 # ======================================================================
@@ -1794,6 +2023,299 @@ class PainelSorteio(discord.ui.View):
             embed=None, view=None)
 
 
+# ---------- Painel no visual da Loritta (Components V2: discord.py 2.6+) ----------
+def _v_nome(s, v):
+    v = v.strip()
+    if not v:
+        return "❌ O nome do sorteio não pode ficar vazio."
+    s["premio"] = v
+
+
+def _v_descricao(s, v):
+    s["descricao"] = v.strip()
+
+
+def _v_url(chave):
+    def aplicar(s, v):
+        v = v.strip()
+        if v and not v.lower().startswith(("http://", "https://")):
+            return "❌ O link precisa começar com `http://` ou `https://`."
+        s[chave] = v
+    return aplicar
+
+
+def _v_cor(s, v):
+    texto = v.strip().lstrip("#")
+    if not texto:
+        return None
+    try:
+        cor = int(texto, 16)
+    except ValueError:
+        cor = -1
+    if not 0 <= cor <= 0xFFFFFF:
+        return "❌ Cor inválida. Use hexadecimal, tipo `#29a6fe`."
+    s["cor"] = cor
+
+
+def _v_duracao(s, v):
+    segundos = parse_duracao(v)
+    if segundos is None or not 10 <= segundos <= 30 * 86400:
+        return "❌ Duração inválida. Use algo como `30m`, `2h`, `1d` ou `1d12h` (de 10 segundos até 30 dias)."
+    s["duracao"] = segundos
+
+
+def _v_ganhadores(s, v):
+    n = _inteiro(v, 20)
+    if not n:
+        return "❌ A quantidade de vencedores precisa ser de 1 a 20."
+    s["ganhadores"] = n
+
+
+def _v_req(chave):
+    def aplicar(s, v):
+        n = _inteiro(v)
+        if n is None:
+            return "❌ Use só números inteiros (0 = sem requisito)."
+        s["req"][chave] = n
+    return aplicar
+
+
+# chave -> (título da janelinha, rótulo do campo, valor atual, parágrafo?, tamanho máximo, validador)
+_CAMPOS = {
+    "nome": ("Nome do sorteio", "Nome do sorteio", lambda s: s["premio"], False, 100, _v_nome),
+    "descricao": ("Descrição do sorteio", "Descrição do sorteio", lambda s: s["descricao"], True, 1000, _v_descricao),
+    "imagem": ("Imagem da embed", "Imagem da embed (link)", lambda s: s["imagem"], False, 500, _v_url("imagem")),
+    "thumb": ("Thumbnail da embed", "Thumbnail da embed (link)", lambda s: s["thumb"], False, 500, _v_url("thumb")),
+    "cor": ("Cor da embed", "Cor da embed (hex, ex.: #29a6fe)", lambda s: f"#{s['cor']:06x}", False, 7, _v_cor),
+    "duracao": ("Duração do sorteio", "Duração (ex.: 30m, 2h, 1d, 1d12h)", lambda s: _dur_compacta(s["duracao"]), False, 20, _v_duracao),
+    "ganhadores": ("Vencedores", "Quantidade de vencedores (1 a 20)", lambda s: str(s["ganhadores"]), False, 2, _v_ganhadores),
+    "req_msgs_hoje": ("Mensagens hoje", "Mensagens enviadas HOJE (mínimo)", lambda s: str(s["req"].get("msgs_hoje") or ""), False, 6, _v_req("msgs_hoje")),
+    "req_msgs_semana": ("Mensagens na semana", "Mensagens nos últimos 7 dias (mínimo)", lambda s: str(s["req"].get("msgs_semana") or ""), False, 6, _v_req("msgs_semana")),
+    "req_nivel": ("Nível mínimo", "Nível mínimo (sistema de XP do bot)", lambda s: str(s["req"].get("nivel") or ""), False, 6, _v_req("nivel")),
+    "req_dias_servidor": ("Dias no servidor", "Dias mínimos no servidor", lambda s: str(s["req"].get("dias_servidor") or ""), False, 6, _v_req("dias_servidor")),
+    "req_idade_conta": ("Idade da conta", "Idade mínima da conta (dias)", lambda s: str(s["req"].get("idade_conta") or ""), False, 6, _v_req("idade_conta")),
+}
+_OBRIGATORIOS = {"nome", "duracao", "ganhadores"}
+
+
+class ModalCampo(discord.ui.Modal):
+    """Janelinha de UM campo só (o botão 'Alterar' de cada linha do painel)."""
+    def __init__(self, painel, chave):
+        titulo, rotulo, atual, longo, maximo, validador = _CAMPOS[chave]
+        super().__init__(title=titulo[:45], timeout=600)
+        self.painel, self.validador = painel, validador
+        valor = atual(painel.s)
+        self.campo = discord.ui.TextInput(
+            label=rotulo[:45], style=discord.TextStyle.paragraph if longo else discord.TextStyle.short,
+            default=(valor[:maximo] or None), required=chave in _OBRIGATORIOS, max_length=maximo)
+        self.add_item(self.campo)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        erro = self.validador(self.painel.s, self.campo.value)
+        if erro:
+            return await _erro(interaction, erro)
+        await self.painel.atualizar(interaction)
+
+
+_HAS_V2 = all(hasattr(discord.ui, n) for n in ("LayoutView", "Container", "Section", "TextDisplay", "ActionRow"))
+
+
+def _layout_texto(texto):
+    v = discord.ui.LayoutView(timeout=None)
+    v.add_item(discord.ui.TextDisplay(texto))
+    return v
+
+
+if _HAS_V2:
+    class PainelSorteioV2(discord.ui.LayoutView):
+        """O mesmo painel, no visual da Loritta: caixa colorida, cada campo com o botão 'Alterar' do lado e as abas embaixo."""
+        def __init__(self, interacao, rascunho):
+            super().__init__(timeout=840)
+            self.interacao = interacao
+            self.guild = interacao.guild
+            self.dono_id = interacao.user.id
+            self.s = rascunho
+            self.aba = "aparencia"
+            self.cargo_tmp = None
+            self.montar()
+
+        async def interaction_check(self, interaction: discord.Interaction):
+            if interaction.user.id != self.dono_id:
+                await interaction.response.send_message("❌ Esse painel é de quem usou o comando.", ephemeral=True)
+                return False
+            return True
+
+        async def on_timeout(self):
+            try:
+                await self.interacao.edit_original_response(view=_layout_texto("⌛ O painel expirou. Use `/sorteio criar` de novo."))
+            except Exception:
+                pass
+
+        async def atualizar(self, interaction):
+            self.montar()
+            await interaction.response.edit_message(view=self)
+
+        # ----- peças -----
+        def _botao(self, rotulo, emoji, callback, estilo=None, desativado=False):
+            b = discord.ui.Button(label=rotulo, emoji=emoji, style=estilo or discord.ButtonStyle.secondary, disabled=desativado)
+            b.callback = callback
+            return b
+
+        def _linha(self, *itens):
+            fila = discord.ui.ActionRow()
+            for item in itens:
+                fila.add_item(item)
+            return fila
+
+        def _modal(self, chave):
+            async def cb(interaction):
+                await interaction.response.send_modal(ModalCampo(self, chave))
+            return cb
+
+        def _ir_para(self, chave):
+            async def cb(interaction):
+                self.aba = chave
+                await self.atualizar(interaction)
+            return cb
+
+        def _salvar_lista(self, chave):
+            def salvar(ids):
+                self.s[chave] = ids[:25]
+            return salvar
+
+        def _salvar_ping(self, ids):
+            self.s["ping_cargo"] = ids[0] if ids else 0
+
+        def _salvar_tmp(self, ids):
+            self.cargo_tmp = ids[0] if ids else None
+
+        def _alternar(self, chave):
+            async def cb(interaction):
+                self.s[chave] = not self.s.get(chave, True)
+                await self.atualizar(interaction)
+            return cb
+
+        # ----- montagem das abas -----
+        def montar(self):
+            UI, s = discord.ui, self.s
+            P, S, D = discord.ButtonStyle.primary, discord.ButtonStyle.secondary, discord.ButtonStyle.danger
+            self.clear_items()
+            try:
+                caixa = UI.Container(accent_colour=discord.Colour(s["cor"]))
+            except TypeError:
+                caixa = UI.Container(accent_color=discord.Colour(s["cor"]))
+
+            def titulo(texto):
+                caixa.add_item(UI.TextDisplay(f"## {texto}"))
+
+            def campo(rotulo, valor, chave_modal, texto_botao="Alterar", callback=None):
+                caixa.add_item(UI.Section(UI.TextDisplay(f"**{rotulo}**\n{valor}"),
+                                          accessory=self._botao(texto_botao, None, callback or self._modal(chave_modal), P)))
+
+            aba = self.aba
+            if aba == "aparencia":
+                titulo("🎨 Aparência")
+                campo("Nome do Sorteio", cortar(s["premio"], 200), "nome")
+                campo("Descrição do Sorteio", cortar(s["descricao"], 300) or "*Sem descrição*", "descricao")
+                campo("Imagem da Embed", cortar(s["imagem"], 120) or "*Sem imagem*", "imagem")
+                campo("Thumbnail da Embed", cortar(s["thumb"], 120) or "*Sem thumbnail*", "thumb")
+                campo("Cor da Embed", f"#{s['cor']:06x}", "cor")
+            elif aba == "geral":
+                titulo("⚙️ Geral")
+                canal = self.guild.get_channel_or_thread(s["canal"])
+                caixa.add_item(UI.TextDisplay(f"**Canal do Sorteio**\n{canal.mention if canal else '*Canal não encontrado*'}"))
+                caixa.add_item(self._linha(SeletorCanal(self, None)))
+                campo("Duração", _dur_seg(s["duracao"]), "duracao")
+                campo("Quantidade de Vencedores", str(s["ganhadores"]), "ganhadores")
+            elif aba == "cargos":
+                titulo("🛡️ Cargos Permitidos/Bloqueados")
+                for rotulo, chave, dica in (
+                        ("Cargos Permitidos (precisa ter um deles)", "cargos_permitidos", "Escolha os cargos permitidos"),
+                        ("Cargos Bloqueados (não podem participar)", "cargos_bloqueados", "Escolha os cargos bloqueados"),
+                        ("Cargos que Ignoram Requisitos", "cargos_ignoram", "Escolha os cargos que ignoram os requisitos")):
+                    caixa.add_item(UI.TextDisplay(f"**{rotulo}**\n{_cargos_txt(s[chave])}"))
+                    caixa.add_item(self._linha(SeletorCargos(self, dica, None, self._salvar_lista(chave), s[chave])))
+            elif aba == "extras":
+                titulo("➕ Entradas Extras")
+                linhas = [f"<@&{rid}>: **+{n}** entrada{'s' if int(n) != 1 else ''}" for rid, n in s["extras"].items()]
+                caixa.add_item(UI.TextDisplay("**Cargos com entradas extras**\n" + ("\n".join(linhas) if linhas else "*Nenhum*")))
+                escolhido = f"<@&{self.cargo_tmp}>" if self.cargo_tmp else "*Escolha um cargo no menu abaixo*"
+                caixa.add_item(UI.TextDisplay(f"**Cargo selecionado**\n{escolhido}"))
+                caixa.add_item(self._linha(SeletorCargos(self, "Escolha o cargo que vai ganhar entradas extras", None, self._salvar_tmp,
+                                                         [self.cargo_tmp] if self.cargo_tmp else [], maximo=1, minimo=1)))
+                caixa.add_item(self._linha(self._botao("Definir entradas", "➕", self._abrir_entradas, P),
+                                           self._botao("Remover cargo", "🗑️", self._remover_extra),
+                                           self._botao("Limpar tudo", "🧹", self._limpar_extras, D)))
+            elif aba == "req":
+                titulo("📋 Requisitos")
+                req = s["req"]
+                for rotulo, chave in (("Mensagens enviadas hoje", "msgs_hoje"), ("Mensagens nos últimos 7 dias", "msgs_semana"),
+                                      ("Nível mínimo", "nivel"), ("Dias no servidor", "dias_servidor"), ("Idade da conta (dias)", "idade_conta")):
+                    campo(rotulo, str(req.get(chave) or "Sem requisito"), "req_" + chave)
+                caixa.add_item(self._linha(self._botao("Zerar requisitos", "🧹", self._zerar_requisitos)))
+            else:
+                titulo("🧩 Miscelânea")
+                campo("Avisar ganhadores no privado", "Sim" if s.get("dm", True) else "Não", None, "Alternar", self._alternar("dm"))
+                campo("Participante pode sair do sorteio", "Sim" if s.get("pode_sair", True) else "Não", None, "Alternar", self._alternar("pode_sair"))
+                ping = f"<@&{s['ping_cargo']}>" if s.get("ping_cargo") else "*Nenhum*"
+                caixa.add_item(UI.TextDisplay(f"**Cargo mencionado ao publicar**\n{ping}"))
+                caixa.add_item(self._linha(SeletorCargos(self, "Cargo para mencionar ao publicar (opcional)", None, self._salvar_ping,
+                                                         [s["ping_cargo"]] if s.get("ping_cargo") else [], maximo=1, minimo=0)))
+            caixa.add_item(UI.TextDisplay("-# Quando terminar, clique em ✅ Publicar • só você vê este painel"))
+            self.add_item(caixa)
+
+            abas_1, abas_2 = [], []
+            for chave, rotulo, emoji, linha in ABAS:
+                b = self._botao(rotulo, emoji, self._ir_para(chave), P if chave == aba else S, chave == aba)
+                (abas_1 if linha == 0 else abas_2).append(b)
+            abas_2 += [self._botao("Publicar", "✅", self._publicar, discord.ButtonStyle.success),
+                       self._botao("Prévia", "👁️", self._previa), self._botao("Cancelar", "❌", self._cancelar, D)]
+            self.add_item(self._linha(*abas_1))
+            self.add_item(self._linha(*abas_2))
+
+        # ----- ações -----
+        async def _abrir_entradas(self, interaction):
+            if not self.cargo_tmp:
+                return await _erro(interaction, "❌ Escolha um cargo no menu primeiro.")
+            await interaction.response.send_modal(ModalEntradas(self))
+
+        async def _remover_extra(self, interaction):
+            if not self.cargo_tmp or str(self.cargo_tmp) not in self.s["extras"]:
+                return await _erro(interaction, "❌ Escolha, no menu, um cargo que já tenha entradas extras.")
+            self.s["extras"].pop(str(self.cargo_tmp), None)
+            await self.atualizar(interaction)
+
+        async def _limpar_extras(self, interaction):
+            self.s["extras"] = {}
+            await self.atualizar(interaction)
+
+        async def _zerar_requisitos(self, interaction):
+            self.s["req"] = dict(REQ_PADRAO)
+            await self.atualizar(interaction)
+
+        async def _previa(self, interaction):
+            previa = dict(self.s)
+            previa["fim"] = int(time.time()) + int(previa["duracao"])
+            await interaction.response.send_message("👁️ **Prévia** — é assim que o sorteio vai aparecer:", embed=embed_sorteio(previa), ephemeral=True)
+
+        async def _cancelar(self, interaction):
+            self.stop()
+            await interaction.response.edit_message(view=_layout_texto("❌ Criação do sorteio cancelada."))
+
+        async def _publicar(self, interaction):
+            if self.guild.get_channel_or_thread(self.s["canal"]) is None:
+                return await _erro(interaction, "❌ O canal escolhido não existe mais. Escolha outro na aba **Geral**.")
+            await interaction.response.defer()
+            msg, resultado = await publicar_sorteio(self.guild, self.s)
+            if msg is None:
+                await interaction.followup.send(resultado, ephemeral=True)
+                return
+            self.stop()
+            await interaction.edit_original_response(view=_layout_texto(
+                f"✅ Sorteio publicado em {msg.channel.mention}! Termina {_ts(resultado['fim'])}.\n"
+                f"-# Para encerrar antes: `/sorteio encerrar` com o ID `{msg.id}`."))
+
+
 async def _abrir_painel_sorteio(interaction, premio, duracao, ganhadores, canal):
     if not bot.banco_carregado:
         await interaction.response.send_message("⏳ O bot ainda está ligando. Tente de novo em alguns segundos.", ephemeral=True)
@@ -1807,8 +2329,17 @@ async def _abrir_painel_sorteio(interaction, premio, duracao, ganhadores, canal)
             return
     destino = canal or achar_canal_texto(interaction.guild, CANAL_SORTEIOS) or interaction.channel
     rascunho = rascunho_novo(interaction.user.id, destino.id, premio or "Novo sorteio", segundos, ganhadores)
+    if _HAS_V2:
+        try:
+            await interaction.response.send_message(view=PainelSorteioV2(interaction, rascunho), ephemeral=True)
+            return
+        except Exception as e:
+            print(f"[Extras] Painel estilo Loritta falhou, usando o clássico: {e!r}")
     painel = PainelSorteio(interaction, rascunho)
-    await interaction.response.send_message(embed=painel.embed(), view=painel, ephemeral=True)
+    if interaction.response.is_done():
+        await interaction.followup.send(embed=painel.embed(), view=painel, ephemeral=True)
+    else:
+        await interaction.response.send_message(embed=painel.embed(), view=painel, ephemeral=True)
 
 
 # ======================================================================
@@ -1916,8 +2447,8 @@ async def _antes_do_stats():
 # ======================================================================
 # 🔧 COMANDOS NOVOS
 # ======================================================================
-def _registrar_comandos():
-    # ---- /sorteio criar: troca o antigo (por reação) pelo novo, com painel de abas ----
+def _registrar_cmd_sorteio():
+    """/sorteio criar: troca o antigo (por reação) pelo novo, com painel de abas."""
     try:
         sorteio_grupo.remove_command("criar")
     except Exception:
@@ -1933,7 +2464,9 @@ def _registrar_comandos():
                                canal: Optional[discord.TextChannel] = None):
         await _abrir_painel_sorteio(interaction, premio, duracao, ganhadores, canal)
 
-    # ---- /stats ----
+
+def _registrar_cmd_stats():
+    """/stats: cria/atualiza ou remove a categoria de Server Stats."""
     @bot.tree.command(name="stats", description="Server Stats: categoria com canais de voz travados (membros, boosts, data...).",
                       guild=GUILD_OBJ)
     @app_commands.describe(acao="O que fazer")
@@ -1941,7 +2474,8 @@ def _registrar_comandos():
         app_commands.Choice(name="Criar / atualizar agora", value="criar"),
         app_commands.Choice(name="Remover a categoria de stats", value="remover"),
     ])
-    @exige(administrator=True)
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     async def stats_slash(interaction: discord.Interaction, acao: app_commands.Choice[str]):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
@@ -1985,7 +2519,9 @@ def instalar(ns):
     def tentar(nome, funcao):
         try:
             funcao()
+            _STATUS[nome] = "ok"
         except Exception as e:
+            _STATUS[nome] = f"{type(e).__name__}: {e}"
             print(f"[Extras] ❌ Falha ao instalar '{nome}': {e!r}")
 
     def corrigir_xp():
@@ -1997,9 +2533,12 @@ def instalar(ns):
         _ORIG["finalizar_sorteio"] = ns["finalizar_sorteio"]
 
     def trocar_funcoes():
-        for chave in LOGS_ANTIGOS_REMOVIDOS:
+        for chave in LOGS_ANTIGOS_REMOVIDOS:       # automod: acabou, tudo vai pro geral
             CANAIS_LOG.pop(chave, None)
+        geral_id = CANAIS_LOG["geral"][0] if "geral" in CANAIS_LOG else 0
         for tipo, (canal_id, nome, descricao) in LOGS_NOVOS.items():
+            if TUDO_NO_GERAL and geral_id:
+                canal_id = geral_id
             CANAIS_LOG[tipo] = (canal_id, nome, "LOGS", descricao)
         g = globals()
         for nome in ("enviar_log", "enviar_alerta", "log_punicao", "log_automod", "log_mensagem_apagada",
@@ -2023,9 +2562,14 @@ def instalar(ns):
             print("[Extras] ⚠️ STATS_USAR_PRESENCAS está ligado, mas o bot não tem o Presence Intent: a linha 🟢⛔🌙 não vai aparecer.")
 
     tentar("XP (configurações que faltavam)", corrigir_xp)
-    tentar("funções originais", guardar_originais)
-    tentar("logs, sorteios e anti-spam", trocar_funcoes)
-    tentar("eventos", ligar_eventos)
-    tentar("comandos", _registrar_comandos)
-    tentar("avisos", avisos)
-    print("[Extras] Plug-in instalado.")
+    tentar("Funções originais guardadas", guardar_originais)
+    tentar("Logs estilo Loritta + anti-spam sem emoji", trocar_funcoes)
+    tentar("Eventos (enquetes, AutoMod do Discord, foto do servidor...)", ligar_eventos)
+    tentar("Comando /sorteio criar", _registrar_cmd_sorteio)
+    tentar("Comando /stats", _registrar_cmd_stats)
+    tentar("Avisos", avisos)
+    falhas = [n for n, e in _STATUS.items() if e != "ok"]
+    if falhas:
+        print(f"[Extras] ⚠️ Instalado, mas COM {len(falhas)} FALHA(S): {', '.join(falhas)}")
+    else:
+        print("[Extras] Plug-in instalado sem erros.")
