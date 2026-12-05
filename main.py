@@ -70,7 +70,6 @@ CANAL_TICKETS = 1529658109654470676            # vira o {tickets}: canal onde fi
 CANAL_BOOSTER = 1493668348440088596            # vira o {booster}: canal do painel "Seja Booster" e dos agradecimentos de impulso
 CANAL_SUGESTOES = 0          # canal das sugestões (/sugestao)
 CANAL_SORTEIOS = 1375133597027012658           # canal padrão dos sorteios (0 = o canal onde você usar /sorteio criar)
-CANAL_NIVEIS = 0             # canal do aviso "subiu de nível" (0 = no próprio canal da conversa)
 
 # ---------- 🎫 Área de tickets ----------
 CATEGORIA_TICKETS = 1500672099226746890        # "ÁREA DE TICKET ABERTO": categoria onde os tickets nascem. Cada setor pode ter a sua (veja TICKET_SETORES).
@@ -94,7 +93,7 @@ CARGOS_TRAVAR = []              # cargos de membro que o /lockdown também trava
 # Quem sai do servidor para tirar o cargo de bloqueio recebe o cargo DE VOLTA assim que entrar.
 # >>> COLOQUE AQUI O ID DO CARGO DO GIVEAWAY LOCK (senão esta função não faz nada) <<<
 CARGOS_PERSISTENTES = []            # IDs dos cargos que o bot devolve. Ex.: [123456789012345678]
-PERSISTIR_TODOS_OS_CARGOS = False   # True = devolve TODOS os cargos (menos os de booster e os com permissão perigosa)
+PERSISTIR_TODOS_OS_CARGOS = True   # True = devolve TODOS os cargos (menos os de booster e os com permissão perigosa)
 CARGOS_SALVOS_VALIDADE_DIAS = 60    # se a pessoa ficar mais que isso fora do servidor, o bot esquece os cargos dela
 
 # ---------- 📜 LOGS SEPARADOS (LOGS / TICKETS) ----------
@@ -3391,143 +3390,6 @@ async def painel_booster_slash(interaction: discord.Interaction):
     embed, view = montar_painel_booster(interaction.guild)
     await interaction.channel.send(embed=embed, view=view)
     await interaction.response.send_message("✅ Painel de booster enviado!", ephemeral=True)
-
-# ==================== NÍVEIS / XP (estilo Loritta/MEE6) ====================
-def xp_necessario(nivel):
-    """XP para sair do nível `nivel` e ir para o próximo (mesma conta do MEE6)."""
-    return 5 * nivel * nivel + 50 * nivel + 100
-
-def calcular_nivel(xp_total):
-    """Devolve (nível, XP dentro do nível, XP que o nível pede para ir ao próximo)."""
-    nivel, resto = 0, int(xp_total)
-    while resto >= xp_necessario(nivel):
-        resto -= xp_necessario(nivel)
-        nivel += 1
-    return nivel, resto, xp_necessario(nivel)
-
-def barra_progresso(atual, total, tamanho=12):
-    cheio = int(tamanho * atual / total) if total else 0
-    return "▰" * cheio + "▱" * (tamanho - cheio)
-
-def ranking_xp():
-    return sorted(bot.banco.dados["xp"].items(), key=lambda kv: kv[1][0], reverse=True)
-
-def posicao_ranking(uid):
-    ordenado = ranking_xp()
-    for i, (chave, _) in enumerate(ordenado, 1):
-        if chave == str(uid):
-            return i, len(ordenado)
-    return None, len(ordenado)
-
-async def aplicar_recompensas_nivel(membro, nivel):
-    """Dá os cargos configurados em RECOMPENSAS_NIVEL para quem chegou nesse nível."""
-    if not RECOMPENSAS_NIVEL:
-        return
-    guild = membro.guild
-    alcancados = sorted(((n, guild.get_role(rid)) for n, rid in RECOMPENSAS_NIVEL.items() if n <= nivel), key=lambda x: x[0])
-    cargos = [(n, r) for n, r in alcancados if r is not None and cargo_seguro(guild, r)]
-    if not cargos:
-        return
-    if SO_MAIOR_CARGO_NIVEL:
-        maior = cargos[-1][1]
-        dar = [maior] if maior not in membro.roles else []
-        tirar = [r for _, r in cargos[:-1] if r in membro.roles]
-    else:
-        dar = [r for _, r in cargos if r not in membro.roles]
-        tirar = []
-    try:
-        if dar:
-            await membro.add_roles(*dar, reason=f"Recompensa do nível {nivel}")
-        if tirar:
-            await membro.remove_roles(*tirar, reason="Cargo de nível anterior")
-    except discord.HTTPException as e:
-        print(f"[Aviso] Não consegui dar o cargo de nível a {membro}: {e}")
-
-async def subiu_de_nivel(message, nivel):
-    membro = message.author
-    canal = achar_canal_texto(message.guild, CANAL_NIVEIS) or message.channel
-    embed = discord.Embed(description=f"🎉 {membro.mention} subiu para o **nível {nivel}**!", color=COR)
-    embed.set_author(name=membro.display_name, icon_url=membro.display_avatar.url)
-    try:
-        await canal.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[membro]))
-    except discord.HTTPException:
-        pass
-    await aplicar_recompensas_nivel(membro, nivel)
-
-async def dar_xp(message):
-    """Cada mensagem (1x por XP_COOLDOWN_SEG) rende um XP aleatório."""
-    if not XP_ATIVADO or not bot.banco_carregado or message.channel.id in CANAIS_SEM_XP:
-        return
-    if len((message.content or "").strip()) < 3 and not message.attachments:
-        return
-    uid = message.author.id
-    agora = time.monotonic()
-    if agora - bot.xp_cooldown.get(uid, -10000.0) < XP_COOLDOWN_SEG:
-        return
-    bot.xp_cooldown[uid] = agora
-    registro = bot.banco.dados["xp"].setdefault(str(uid), [0, 0])
-    nivel_antes = calcular_nivel(registro[0])[0]
-    registro[0] += random.randint(*XP_POR_MENSAGEM)
-    registro[1] += 1
-    bot.banco.sujo = True
-    nivel_depois = calcular_nivel(registro[0])[0]
-    if nivel_depois > nivel_antes:
-        await subiu_de_nivel(message, nivel_depois)
-
-@comando(name="rank", description="Mostra o nível e o XP de alguém (ou o seu).")
-@app_commands.describe(membro="De quem você quer ver o nível (vazio = você)")
-async def rank_slash(interaction: discord.Interaction, membro: Optional[discord.Member] = None):
-    alvo = membro or interaction.user
-    registro = bot.banco.dados["xp"].get(str(alvo.id))
-    if not registro:
-        await interaction.response.send_message(f"ℹ️ {alvo.mention} ainda não tem XP. É só conversar no servidor para ganhar!",
-                                                ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
-        return
-    nivel, atual, falta = calcular_nivel(registro[0])
-    pos, total = posicao_ranking(alvo.id)
-    embed = discord.Embed(title=f"⭐ Nível de {alvo.display_name}", color=COR)
-    embed.set_thumbnail(url=alvo.display_avatar.url)
-    embed.add_field(name="🏆 Posição", value=f"#{pos} de {total}", inline=True)
-    embed.add_field(name="📈 Nível", value=str(nivel), inline=True)
-    embed.add_field(name="✨ XP total", value=str(registro[0]), inline=True)
-    embed.add_field(name="➡️ Próximo nível", value=f"{barra_progresso(atual, falta)}\n{atual}/{falta} XP", inline=False)
-    embed.set_footer(text=f"{registro[1]} mensagens contadas")
-    await interaction.response.send_message(embed=embed)
-
-@comando(name="top", description="Ranking de XP do servidor (top 10).")
-async def top_slash(interaction: discord.Interaction):
-    ordenado = ranking_xp()[:10]
-    if not ordenado:
-        await interaction.response.send_message("ℹ️ Ninguém tem XP ainda.", ephemeral=True)
-        return
-    medalhas = {1: "🥇", 2: "🥈", 3: "🥉"}
-    linhas = []
-    for i, (uid, registro) in enumerate(ordenado, 1):
-        nivel = calcular_nivel(registro[0])[0]
-        linhas.append(f"{medalhas.get(i, f'**{i}.**')} <@{uid}> — nível **{nivel}** • {registro[0]} XP")
-    embed = discord.Embed(title=f"🏆 Ranking de XP — {NOME_SERVIDOR}", description="\n".join(linhas), color=COR)
-    await interaction.response.send_message(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-
-@comando(name="xp_dar", description="Dá (ou tira, com número negativo) XP de um membro.")
-@app_commands.describe(membro="Quem recebe o XP", quantidade="Quantidade de XP (pode ser negativa)")
-@exige(administrator=True)
-async def xp_dar_slash(interaction: discord.Interaction, membro: discord.Member, quantidade: int):
-    registro = bot.banco.dados["xp"].setdefault(str(membro.id), [0, 0])
-    registro[0] = max(0, registro[0] + quantidade)
-    bot.banco.sujo = True
-    nivel = calcular_nivel(registro[0])[0]
-    await interaction.response.send_message(f"✅ {membro.mention} agora tem **{registro[0]} XP** (nível {nivel}).",
-                                            ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
-    await aplicar_recompensas_nivel(membro, nivel)
-
-@comando(name="xp_resetar", description="Zera o XP de um membro.")
-@app_commands.describe(membro="Quem terá o XP zerado")
-@exige(administrator=True)
-async def xp_resetar_slash(interaction: discord.Interaction, membro: discord.Member):
-    if bot.banco.dados["xp"].pop(str(membro.id), None) is not None:
-        bot.banco.sujo = True
-    await interaction.response.send_message(f"🧹 XP de {membro.mention} zerado.", ephemeral=True,
-                                            allowed_mentions=discord.AllowedMentions.none())
 
 # ==================== SORTEIOS ====================
 def montar_embed_sorteio(premio, fim, ganhadores, host_id, cargo_id=0):
