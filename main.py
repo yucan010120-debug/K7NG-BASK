@@ -90,7 +90,14 @@ CARGO_BOOSTER = 0               # cargo Booster (aparece no painel). 0 = o bot u
 CARGO_BOOSTER_RESGATE = 0       # cargo entregue no botão "Resgatar cargo" do painel Booster (0 = o botão abre um ticket em vez disso)
 CARGOS_TRAVAR = []              # cargos de membro que o /lockdown também trava (além do @everyone). Ex.: [123, 456]
 
-# ---------- 📜 LOGS SEPARADOS (igual ao print: AUTOMOD / LOGS / TICKETS) ----------
+# ---------- 🔁 Cargos que voltam sozinhos quando a pessoa sai e entra de novo (ex.: giveaway lock) ----------
+# Quem sai do servidor para tirar o cargo de bloqueio recebe o cargo DE VOLTA assim que entrar.
+# >>> COLOQUE AQUI O ID DO CARGO DO GIVEAWAY LOCK (senão esta função não faz nada) <<<
+CARGOS_PERSISTENTES = []            # IDs dos cargos que o bot devolve. Ex.: [123456789012345678]
+PERSISTIR_TODOS_OS_CARGOS = False   # True = devolve TODOS os cargos (menos os de booster e os com permissão perigosa)
+CARGOS_SALVOS_VALIDADE_DIAS = 60    # se a pessoa ficar mais que isso fora do servidor, o bot esquece os cargos dela
+
+# ---------- 📜 LOGS SEPARADOS (LOGS / TICKETS) ----------
 # Cada tipo de log vai para um canal diferente. Se você já tem o canal, coloque o ID no lugar do 0.
 # Com 0, o bot procura um canal com aquele nome (aceita nome decorado tipo 〖📄〗「logs-geral」) e, se não achar, CRIA um privado.
 # Para criar tudo de uma vez, use o comando /setup.
@@ -105,10 +112,6 @@ CANAIS_LOG = {
     "voz":             (1492280267526897734,          "logs-voz",        "LOGS",    "Entradas, saídas e trocas nos canais de voz."),
     "servidor":        (1573516963999785020,          "logs-servidor",   "LOGS",    "Canais, cargos, emojis, webhooks e configurações do servidor."),
     "ticket":          (1475144659058688151,          "logs-ticket",     "TICKETS", "Tickets abertos e fechados (com transcrição)."),
-    "automod_all":     (0,          "automod-all",     "AUTOMOD", "TUDO que o automod fez."),
-    "automod_spam":    (0,          "automod-spam",    "AUTOMOD", "Spam, flood e mensagens repetidas."),
-    "automod_links":   (0,          "automod-links",   "AUTOMOD", "Links, convites, golpes e imagens proibidas."),
-    "automod_profile": (0,          "automod-profile", "AUTOMOD", "Nomes e apelidos impróprios."),
 }
 
 # ======================================================================
@@ -121,7 +124,7 @@ BOTS_PERMITIDOS = set()         # ids de bots que podem entrar mesmo adicionados
 
 SAIR_DE_OUTROS_SERVIDORES = True   # bot privado: sai sozinho de qualquer servidor que não seja o K7NG
 STAFF_ISENTA_DO_AUTOMOD = True     # staff não leva punição de spam/link/palavrão
-STAFF_ISENTA_DE_TUDO = True        # staff também NÃO é punida por golpe nem por imagem bloqueada (no golpe, só apago a mensagem e aviso no log)
+STAFF_ISENTA_DE_TUDO = True        # staff também NÃO é punida por golpe nem por imagem bloqueada (no golpe, só apago a mensagem e aviso no console)
 
 # Canais privados do bot (só o bot escreve). O bot cria sozinho se não existirem.
 NOME_CANAL_REGISTRO = "imagens-bloqueadas"   # guarda a lista do /bloquear_imagem
@@ -131,7 +134,7 @@ NOME_ARQUIVO_DADOS = "dados_k7ng.json"
 ARQUIVO_LOCAL = "dados_k7ng.json"            # cópia de reserva no disco da hospedagem (se ela deixar gravar)
 TOPICO_REGISTRO = "Lista de imagens bloqueadas do bot. NÃO apague as mensagens daqui (para desbloquear use /desbloquear_imagem)."
 TOPICO_WARNS = "Registro de warns do bot. NÃO apague as mensagens daqui (para remover use /limpar_warns)."
-TOPICO_DADOS = "Banco de dados do bot (XP, sorteios, AFK). NÃO apague a mensagem com o arquivo daqui."
+TOPICO_DADOS = "Banco de dados do bot (XP, sorteios, AFK, cargos salvos). NÃO apague a mensagem com o arquivo daqui."
 TOPICO_TICKET = "K7NG-ticket:"
 
 # ==================== AJUSTES DO ANTI-RAID ====================
@@ -160,7 +163,7 @@ DOMINIOS_PERMITIDOS = (         # links liberados até para novatos
     "imgur.com", "youtube.com", "youtu.be", "twitch.tv",
 )
 CONVITES_PERMITIDOS = set()     # códigos de convite liberados. Ex.: {"k7ng"}  (staff já é isenta)
-NICK_PADRAO = "Nick Moderado"   # apelido que o bot coloca em quem entra/troca para um nome impróprio (ver #automod-profile)
+NICK_PADRAO = "Nick Moderado"   # apelido que o bot coloca em quem entra/troca para um nome impróprio
 
 # Cada infração soma pontos. Os pontos valem por JANELA_REINCIDENCIA_MIN minutos.
 PONTOS = {
@@ -221,7 +224,7 @@ Patrocionio:
 
 Lembre-se: Nossa equipe está pronta para investigar e resolver qualquer situação de forma rápida e justa. Sua privacidade será respeitada durante todo o processo!"""
 TICKET_PAINEL_RODAPE = "Atendimento Oficial K7NG"
-IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963737737371728/file_0000000076c8820ea907c48aa96bda97.png?ex=6b0ed56d&is=6b0d83ed&hm=59e52355b6c0a7f9cb102ce7452ac42efe7e926ad0db7bd417e64743d89c2e7f&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
+IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963737737371728/file_0000000076c8820ea907c48aa96bda97.png?ex=6b0ed56d&is=6b0d83ed&hm=5b5de0a537215e7aae42c179235630918429352dfe3c4e041de81bec17506284&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
 MINIATURA_PAINEL_TICKETS = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 IMAGEM_TICKET_ABERTO = ""           # 🖼️ imagem dentro do ticket, na mensagem de abertura (opcional)
 TICKET_MENU_PLACEHOLDER = "Selecione o setor do suporte..."
@@ -326,6 +329,15 @@ SALA_TEMP_CRIADOR = 0           # ID de um canal de VOZ "➕ Criar sala": quem e
 SALA_TEMP_PREFIXO = "🔊 Sala de "
 COMANDOS_SEM_LOG = {"avatar", "userinfo", "serverinfo", "rank", "top", "afk", "sugestao"}   # comandos que não aparecem no #logs-geral
 
+# ==================== NÍVEIS / XP ====================
+# (Estas configurações faltavam no seu arquivo e o XP dava erro. Agora estão aqui.)
+XP_ATIVADO = True               # liga/desliga o sistema de níveis
+XP_COOLDOWN_SEG = 60            # cada pessoa ganha XP no máximo 1 vez a cada X segundos
+XP_POR_MENSAGEM = (15, 25)      # XP aleatório (mínimo, máximo) por mensagem
+CANAIS_SEM_XP = set()           # IDs de canais onde NÃO se ganha XP. Ex.: {123, 456}
+RECOMPENSAS_NIVEL = {}          # nível: ID do cargo dado ao chegar nele. Ex.: {5: 123456789012345678, 10: 987654321098765432}
+SO_MAIOR_CARGO_NIVEL = True     # True = fica só com o cargo do maior nível alcançado (tira os anteriores)
+
 # ==================== LISTAS E AJUSTES DOS FILTROS ====================
 # COMO ESCREVER AS LISTAS DE TEXTO (TERMOS_BAN e PALAVROES):
 #   - Palavra solta ("rola"): só pega a palavra INTEIRA (rola, rolas, r0la, r o l a, p.o.r.r.a)
@@ -356,11 +368,13 @@ PALAVROES = [
 ]
 
 # ---------- Imagens proibidas e golpes: o que o bot faz ----------
-# SÓ VALE O QUE VOCÊ ESCOLHER, E SÓ IMAGEM IDÊNTICA. Não existe mais "imagem parecida" (era isso que punia gente por engano).
-#   - imagens do /bloquear_imagem: só vale se a imagem enviada for IGUAL (os 3 hashes idênticos);
-#   - hashes soltos de IMAGENS_BLOQUEADAS (abaixo): só vale se algum hash da imagem enviada for IGUAL ao da lista.
-# Use /testar_imagem para conferir uma imagem sem punir ninguém.
+# O bot pune imagem IDÊNTICA ou MUITO PARECIDA com uma imagem bloqueada (veja IMAGEM_TOLERANCIA logo abaixo):
+#   - imagens do /bloquear_imagem: vale se os 3 hashes (average, phash, dhash) estiverem TODOS dentro da tolerância;
+#   - hashes soltos de IMAGENS_BLOQUEADAS (abaixo): vale se algum hash da imagem enviada estiver dentro da tolerância (mais rígida).
+# Use /testar_imagem para conferir uma imagem sem punir ninguém (ele mostra a "diferença" dela para as bloqueadas).
 IMAGEM_ACAO = "kick"                 # quem manda imagem bloqueada: "kick" (expulsa) | "ban" (bane) | "apagar" (só apaga a mensagem e avisa no log)
+IMAGEM_TOLERANCIA = 8                # 0 = só imagem idêntica | 8 = idêntica OU muito parecida | maior = pega mais (e arrisca pegar imagem inocente)
+IMAGEM_TOLERANCIA_FIXOS = IMAGEM_TOLERANCIA // 2   # o mesmo, para os hashes soltos de IMAGENS_BLOQUEADAS (mais rígido, pois só têm 1 hash)
 GOLPE_ACAO = "ban"                   # quem manda golpe (TERMOS_BAN ou link falso de Nitro/Steam): "ban" ou "kick"
 LIMITE_IMAGENS_REGISTRADAS = 150     # máximo de imagens bloqueadas por comando
 
@@ -550,10 +564,10 @@ def parse_duracao(texto):
     return sum(int(n) * mult[u] for n, u in partes)
 
 # ==================== ANÁLISE DE IMAGENS (HASH) ====================
-# SÓ IMAGEM IDÊNTICA É PEGA (não existe "imagem parecida"):
-#   - Imagem do /bloquear_imagem: o bot guarda 3 hashes dela (average, phash e dhash). Só vale se os TRÊS forem iguais.
+# O bot pune imagem IDÊNTICA ou MUITO PARECIDA (até IMAGEM_TOLERANCIA de diferença):
+#   - Imagem do /bloquear_imagem: o bot guarda 3 hashes dela (average, phash e dhash). Os TRÊS precisam estar dentro da tolerância.
 #   - Hash solto do código (IMAGENS_BLOQUEADAS): não dá pra saber de qual tipo ele é, então vale se algum dos 3 hashes
-#     da imagem enviada for IGUAL ao da lista.
+#     da imagem enviada estiver dentro da tolerância (IMAGEM_TOLERANCIA_FIXOS).
 ALGORITMOS = ("average", "phash", "dhash")
 
 HASHES_FIXOS = []   # (hash_em_texto, ImageHash)
@@ -581,10 +595,10 @@ def reconstruir_hashes(registradas):
 def avaliar_imagem(dados):
     """
     Roda em OUTRA THREAD (não trava o bot). Calcula os hashes da imagem (e de alguns frames, se for GIF/WEBP animado)
-    e confere se ela é IDÊNTICA a alguma imagem bloqueada.
+    e confere se ela é IGUAL ou MUITO PARECIDA com alguma imagem bloqueada.
     Retorna (frames, achado, menor):
-      achado = (origem, detalhe) da imagem bloqueada que ela repete (ou None se não repete nenhuma)
-      menor  = (distância, origem) da imagem bloqueada mais próxima. Serve só para o /testar_imagem mostrar: NÃO pune ninguém.
+      achado = (origem, detalhe, distancia) da imagem bloqueada que ela repete/lembra (ou None se não lembra nenhuma)
+      menor  = (distância, origem) da imagem bloqueada mais próxima (o /testar_imagem mostra isso; não pune ninguém)
     """
     frames = []
     with Image.open(BytesIO(dados)) as img:
@@ -604,17 +618,20 @@ def avaliar_imagem(dados):
     registradas = HASHES_REGISTRADOS   # "foto" da lista neste momento
     menor = None
     for hashes in frames:
-        candidatos = []
+        liso = eh_hash_liso(hashes)   # frame quase sem detalhe (tela preta...): esse só vale se for IDÊNTICO
         for nome, alvo in registradas:
-            candidatos.append((max(int(hashes[a] - alvo[a]) for a in ALGORITMOS), nome, "average + phash + dhash"))
+            # os TRÊS hashes precisam estar perto (o pior dos três é o que conta)
+            dist = max(int(hashes[a] - alvo[a]) for a in ALGORITMOS)
+            if menor is None or dist < menor[0]:
+                menor = (dist, nome)
+            if dist == 0 or (dist <= IMAGEM_TOLERANCIA and not liso):
+                return frames, (nome, "average + phash + dhash", dist), (dist, nome)
         for _, alvo in HASHES_FIXOS:
             dist, alg = min((int(hashes[a] - alvo), a) for a in ALGORITMOS)
-            candidatos.append((dist, "lista", alg))
-        for dist, origem, detalhe in candidatos:
-            if dist == 0:
-                return frames, (origem, detalhe), (0, origem)
             if menor is None or dist < menor[0]:
-                menor = (dist, origem)
+                menor = (dist, "lista")
+            if dist == 0 or (dist <= IMAGEM_TOLERANCIA_FIXOS and not liso):
+                return frames, ("lista", alg, dist), (dist, "lista")
     return frames, None, menor
 
 def eh_hash_liso(hashes):
@@ -728,10 +745,10 @@ def coletar_fontes_imagem(message, so_embeds=False):
             unicas.append(fonte)
     return unicas[:10]
 
-# ==================== BANCO DE DADOS (XP, sorteios, AFK) ====================
+# ==================== BANCO DE DADOS (XP, sorteios, AFK, cargos salvos) ====================
 class Banco:
     """
-    Guarda XP, sorteios, AFK e o contador de tickets. Fica na memória (rápido) e é salvo a cada 2 minutos:
+    Guarda XP, sorteios, AFK, cargos salvos e o contador de tickets. Fica na memória (rápido) e é salvo a cada 2 minutos:
       1) como ARQUIVO ANEXADO numa mensagem do canal privado #bot-dados (sobrevive mesmo se a hospedagem apagar arquivos)
       2) numa cópia local de reserva (dados_k7ng.json), se a hospedagem deixar gravar
     """
@@ -743,7 +760,7 @@ class Banco:
 
     @staticmethod
     def vazio():
-        return {"xp": {}, "sorteios": {}, "afk": {}, "tickets": 0}
+        return {"xp": {}, "sorteios": {}, "afk": {}, "tickets": 0, "cargos_salvos": {}}
 
     def _completar(self):
         if not isinstance(self.dados, dict):
@@ -821,7 +838,7 @@ class Banco:
                     except discord.NotFound:
                         self.msg_id = None   # apagaram a mensagem: cria outra
                 msg = await canal.send(
-                    "💾 **Banco de dados do bot** — NÃO apague esta mensagem (é ela que guarda XP, sorteios e AFK).",
+                    "💾 **Banco de dados do bot** — NÃO apague esta mensagem (é ela que guarda XP, sorteios, AFK e cargos salvos).",
                     file=novo_arquivo()
                 )
                 self.msg_id = msg.id
@@ -1272,25 +1289,6 @@ async def log_falha_punicao(guild, alvo, motivo, erro, verbo="banir"):
         f"Ninguém consegue {verbo} o dono do servidor."
     )
 
-# ==================== LOGS DO AUTOMOD (#automod-all, -spam, -links, -profile) ====================
-async def log_automod(guild, membro, motivo, canal=None, texto=None, acao="Mensagem apagada", categoria="geral"):
-    """Tudo vai para #automod-all; spam, links e perfil também vão para o canal específico deles."""
-    local = canal.mention if canal else "—"
-    descricao = (
-        f"👤 **Usuário:** {membro.mention} (`{membro.id}`)\n"
-        f"📍 **Canal:** {local}\n"
-        f"🚨 **Motivo:** {motivo}\n"
-        f"🛡️ **Ação:** {acao}"
-    )
-    if texto:
-        descricao += "\n\n**Mensagem:**\n" + bloco(texto, 800)
-    destinos = ["automod_all"]
-    especifico = {"spam": "automod_spam", "links": "automod_links", "perfil": "automod_profile"}.get(categoria)
-    if especifico:
-        destinos.append(especifico)
-    for tipo in destinos:
-        await enviar_log(guild, tipo, f"🤖 Automod — {motivo}", descricao, usuario=membro)
-
 # ==================== LOGS DE MENSAGENS (#logs-mensagem) ====================
 def ids_canais_log():
     return set(bot.canais_log.values())
@@ -1704,9 +1702,10 @@ async def registrar_imagem(guild, user, dados, nome=None):
         return False, "❌ Não consegui calcular os hashes dessa imagem."
 
     if achado:
-        origem, detalhe = achado
+        origem, _, dist = achado
         quem = "uma imagem da lista fixa do código" if origem == "lista" else f"`{origem}`"
-        return False, f"ℹ️ Essa imagem **já é bloqueada**: é idêntica a {quem} (`{detalhe}`). Não precisei adicionar."
+        como = "idêntica" if dist == 0 else f"muito parecida (diferença {dist})"
+        return False, f"ℹ️ Essa imagem **já é bloqueada**: é {como} a {quem}. Não precisei adicionar."
 
     # Em GIF animado, usa o primeiro frame que tenha detalhe (o 1º às vezes é só uma tela preta)
     escolhido = next((f for f in frames if not eh_hash_liso(f)), None)
@@ -1743,7 +1742,7 @@ async def registrar_imagem(guild, user, dados, nome=None):
 
     texto = (
         f"✅ **Imagem bloqueada** como `{nome}`.\n"
-        f"Quem enviar **essa mesma imagem** (idêntica, não parecida) no {NOME_SERVIDOR} {texto_acao_imagem()}."
+        f"Quem enviar **essa imagem ou uma muito parecida** no {NOME_SERVIDOR} {texto_acao_imagem()}."
     )
     if not canal_ja_existia:
         texto += (
@@ -2196,11 +2195,11 @@ def somar_pontos(uid, pontos):
         fila.popleft()
     return sum(p for _, p in fila)
 
-async def tratar_infracao(message, motivo, pontos, refs=None, categoria="geral", mute_minutos=0):
+async def tratar_infracao(message, motivo, pontos, refs=None, mute_minutos=0):
     """
     Apaga o que for preciso, soma pontos e pune: aviso -> mute 10min -> 1h -> 1 dia (escada de pontos).
     Spam passa mute_minutos=MUTE_SPAM_MIN e leva o mute direto (4 horas), sem esperar acumular pontos.
-    categoria ("geral", "spam", "links") diz em quais canais #automod-* o caso aparece.
+    (Não escreve mais em canal de log do automod; o mute continua indo para o #logs-mute.)
     """
     guild, membro = message.guild, message.author
     refs = refs or [(message.channel.id, message.id)]
@@ -2214,16 +2213,10 @@ async def tratar_infracao(message, motivo, pontos, refs=None, categoria="geral",
         total = somar_pontos(membro.id, pontos)
         minutos = max(mute_minutos, next((m for limite, m in ESCADA_PONTOS if total >= limite), 0))
         if minutos:
-            ok = await aplicar_mute(guild, membro, bot.user, minutos, f"Automod: {motivo}", "Mute (Automático)")
-            if ok:
-                acao = f"Mute de {formatar_duracao(minutos)}"
+            if await aplicar_mute(guild, membro, bot.user, minutos, f"Automod: {motivo}", "Mute (Automático)"):
                 await avisar_canal(message.channel, f"🔇 {membro.mention} foi silenciado por {formatar_duracao(minutos)}: {motivo}.")
-            else:
-                acao = "Mensagem apagada (⚠️ não consegui silenciar)"
         else:
-            acao = f"Aviso ({total} ponto(s) de infração)"
             await avisar_canal(message.channel, f"⚠️ {membro.mention}, {motivo}. ({total} ponto(s) de infração)")
-        await log_automod(guild, membro, motivo, message.channel, message.content, acao, categoria)
     finally:
         bot.punindo.discard(membro.id)
 
@@ -2280,20 +2273,16 @@ async def filtro_golpes(message):
     else:
         motivo = f"Tentativa de golpe (link falso): `{link}`"
     if STAFF_ISENTA_DE_TUDO and eh_staff(message.author):
-        # Staff NÃO é punida. Mas se a conta foi invadida, o golpe não pode ficar no chat: só apaga e avisa no log.
-        await log_automod(message.guild, message.author, motivo, message.channel, texto,
-                          "Só apaguei a mensagem (staff não é punida) — confira se a conta foi invadida", "links")
+        # Staff NÃO é punida. Se a conta foi invadida, o golpe não fica no chat: só apaga (e avisa no console).
+        print(f"[Aviso] Golpe apagado de um membro da staff ({message.author}). Confira se a conta foi invadida.")
         return True
     if GOLPE_ACAO == "kick":
         await executar_expulsao(message.guild, message.author, bot.user, motivo, "Expulsão (Automático)", prova_texto=texto)
-        acao = "Expulso"
     else:
         await executar_banimento(
             message.guild, message.author, bot.user, motivo, "Ban (Automático)",
             apagar_segundos=3600, prova_texto=texto
         )
-        acao = "Banido"
-    await log_automod(message.guild, message.author, motivo, message.channel, texto, acao, "links")
     return True
 
 async def automod(message, editada=False):
@@ -2305,13 +2294,13 @@ async def automod(message, editada=False):
 
     # 1) Convites de outros servidores
     if texto and achar_convite(texto):
-        await tratar_infracao(message, "divulgação de convite de servidor", PONTOS["convite"], categoria="links")
+        await tratar_infracao(message, "divulgação de convite de servidor", PONTOS["convite"])
         return True
 
     # 2) Menção em massa
     mencoes = len({u.id for u in message.mentions}) + len(message.role_mentions)
     if mencoes >= MAX_MENCOES:
-        await tratar_infracao(message, f"menção em massa ({mencoes} menções)", PONTOS["mencoes"], categoria="spam")
+        await tratar_infracao(message, f"menção em massa ({mencoes} menções)", PONTOS["mencoes"])
         return True
 
     # 3) Palavrões / xingamentos (só palavra INTEIRA)
@@ -2322,7 +2311,7 @@ async def automod(message, editada=False):
     # 4) Links para quem acabou de entrar
     if texto and NOVATO_SEM_LINKS_MIN and eh_novato(membro):
         if any(not dominio_permitido(u) for u in URL_REGEX.findall(texto)):
-            await tratar_infracao(message, "links bloqueados para quem acabou de entrar", PONTOS["link_novato"], categoria="links")
+            await tratar_infracao(message, "links bloqueados para quem acabou de entrar", PONTOS["link_novato"])
             return True
 
     # 5) Spam (só em mensagem nova, não em edição) -> mute direto de MUTE_SPAM_MIN (4 horas)
@@ -2330,7 +2319,7 @@ async def automod(message, editada=False):
         achado = checar_spam(message)
         if achado:
             motivo, pontos, refs = achado
-            await tratar_infracao(message, motivo, pontos, refs, categoria="spam", mute_minutos=MUTE_SPAM_MIN)
+            await tratar_infracao(message, motivo, pontos, refs, mute_minutos=MUTE_SPAM_MIN)
             return True
 
     # 6) Formatação abusiva
@@ -2340,7 +2329,7 @@ async def automod(message, editada=False):
         return True
     return False
 
-# ==================== VERIFICAÇÃO DE IMAGENS NO CHAT (SÓ IMAGEM IDÊNTICA) ====================
+# ==================== VERIFICAÇÃO DE IMAGENS NO CHAT (IDÊNTICA OU MUITO PARECIDA) ====================
 async def baixar_imagem(url, anexo=None):
     """Baixa a imagem SEM travar o bot (o requests.get antigo congelava o bot inteiro durante o download)."""
     if anexo is not None:
@@ -2368,8 +2357,8 @@ async def baixar_imagem(url, anexo=None):
 
 async def checar_imagens_proibidas(message, so_embeds=False):
     """
-    Confere as imagens da mensagem. Se alguma for IDÊNTICA a uma imagem bloqueada, apaga a mensagem e pune
-    conforme IMAGEM_ACAO ("kick" por padrão). Imagem apenas parecida NÃO conta. Retorna True se tratou.
+    Confere as imagens da mensagem. Se alguma for IGUAL ou MUITO PARECIDA com uma imagem bloqueada, apaga a mensagem
+    e pune conforme IMAGEM_ACAO ("kick" por padrão). Retorna True se tratou.
     """
     if not HASHES_REGISTRADOS and not HASHES_FIXOS:
         return False   # nenhuma imagem bloqueada ainda: nem precisa baixar as imagens do chat
@@ -2384,17 +2373,18 @@ async def checar_imagens_proibidas(message, so_embeds=False):
 
     for (url, nome, _), dados in zip(fontes, baixados):
         if not dados:
+            print(f"[Aviso Imagens] Não consegui baixar a imagem para conferir: {url}")
             continue
         try:
             # Cálculo pesado numa thread separada: o bot continua respondendo normalmente
             _, achado, _ = await loop.run_in_executor(None, avaliar_imagem, dados)
         except Exception as e:
-            print(f"[Aviso Automod] Erro ao analisar a imagem {url}: {e}")
+            print(f"[Aviso Imagens] Erro ao analisar a imagem {url}: {e}")
             continue
         if not achado:
             continue
 
-        origem, detalhe = achado
+        origem, detalhe, dist = achado
         marcar_ignorar(message.id)
         try:
             await message.delete()
@@ -2403,20 +2393,17 @@ async def checar_imagens_proibidas(message, so_embeds=False):
         guild, autor = message.guild, message.author
         motivo = "Envio de imagem proibida."
         prova = (dados, nome_seguro(nome))   # a imagem vai anexada no log (o link morre ao apagar a mensagem)
-        detalhe_log = f"imagem idêntica • {origem} ({detalhe})"
+        parecida = "idêntica" if dist == 0 else f"muito parecida (diferença {dist})"
+        detalhe_log = f"imagem {parecida} • {origem} ({detalhe})"
         if IMAGEM_ACAO == "ban":
             await executar_banimento(guild, autor, bot.user, motivo, f"Ban (Automático) • {detalhe_log}",
                                      prova_url=url, prova_arquivo=prova, apagar_segundos=3600)
-            acao = "Banido"
         elif IMAGEM_ACAO == "kick":
             await executar_expulsao(guild, autor, bot.user, motivo, f"Expulsão (Automático) • {detalhe_log}",
                                     prova_url=url, prova_arquivo=prova)
-            acao = "Expulso"
         else:
             await log_punicao(guild, autor, bot.user, f"Imagem apagada (sem punição) • {detalhe_log}", motivo,
                               prova_url=url, prova_arquivo=prova)
-            acao = "Mensagem apagada (sem punição)"
-        await log_automod(guild, autor, f"imagem proibida ({origem})", message.channel, None, acao, "links")
         return True
     return False
 
@@ -2640,8 +2627,91 @@ async def dar_cargo_automatico(membro):
     except discord.HTTPException as e:
         print(f"[Aviso] Não consegui dar o cargo automático a {membro}: {e}")
 
-# ==================== PERFIL (nome/apelido impróprio -> #automod-profile) ====================
-PERFIL_CD = {}   # id -> quando foi checado (evita checar/logar duas vezes seguidas)
+# ==================== CARGOS PERSISTENTES (voltam quando a pessoa sai e entra de novo) ====================
+def cargos_a_guardar(membro):
+    """IDs dos cargos do membro que o bot devolve se ele sair e voltar."""
+    guild = membro.guild
+    sem_voltar = {CARGO_BOOSTER, CARGO_BOOSTER_RESGATE}   # cargos de booster dependem de continuar impulsionando
+    ids = []
+    for cargo in membro.roles:
+        if cargo.is_default() or cargo.managed:
+            continue
+        if cargo.id not in CARGOS_PERSISTENTES and (not PERSISTIR_TODOS_OS_CARGOS or cargo.id in sem_voltar):
+            continue
+        if cargo_seguro(guild, cargo):   # o bot consegue dar o cargo e ele não tem permissão perigosa
+            ids.append(cargo.id)
+    return ids
+
+def guardar_cargos_do_membro(membro):
+    """Quando alguém SAI: anota os cargos dele para devolver se ele voltar."""
+    if membro.bot or not bot.banco_carregado:
+        return
+    salvos = bot.banco.dados["cargos_salvos"]
+    limite = time.time() - CARGOS_SALVOS_VALIDADE_DIAS * 86400
+    for uid in [u for u, d in salvos.items() if d.get("quando", 0) < limite]:   # esquece os registros velhos
+        del salvos[uid]
+        bot.banco.sujo = True
+    ids = cargos_a_guardar(membro)
+    if ids:
+        salvos[str(membro.id)] = {"cargos": ids, "quando": int(time.time())}
+        bot.banco.sujo = True
+    elif salvos.pop(str(membro.id), None) is not None:
+        bot.banco.sujo = True
+
+async def restaurar_cargos(membro):
+    """Quando alguém ENTRA: devolve os cargos que ele tinha quando saiu."""
+    if membro.bot or not bot.banco_carregado:
+        return
+    salvos = bot.banco.dados["cargos_salvos"]
+    registro = salvos.get(str(membro.id))
+    if not registro:
+        return
+    guild = membro.guild
+    if time.time() - registro.get("quando", 0) > CARGOS_SALVOS_VALIDADE_DIAS * 86400:
+        salvos.pop(str(membro.id), None)
+        bot.banco.sujo = True
+        return
+    cargos = [c for c in (guild.get_role(i) for i in registro.get("cargos", []))
+              if c is not None and c not in membro.roles and cargo_seguro(guild, c)]
+    if cargos:
+        try:
+            await membro.add_roles(*cargos, reason="Cargos persistentes: devolvidos porque a pessoa voltou ao servidor")
+        except discord.HTTPException as e:
+            print(f"[Aviso] Não consegui devolver os cargos a {membro}: {e}")
+            return   # mantém o registro para tentar de novo se ela sair e entrar outra vez
+    salvos.pop(str(membro.id), None)
+    bot.banco.sujo = True
+    if cargos:
+        await enviar_log(guild, "membros", "♻️ Cargos devolvidos",
+                         f"{membro.mention} voltou ao servidor e recebeu de volta: " + ", ".join(c.mention for c in cargos),
+                         cor=COR_VERDE, usuario=membro)
+
+@comando(name="cargos_salvos", description="Vê (ou apaga) os cargos guardados de alguém que saiu do servidor.")
+@app_commands.describe(usuario_id="ID de quem saiu", apagar="Esquecer os cargos guardados dessa pessoa (ela volta sem nada)")
+@exige(manage_roles=True)
+async def cargos_salvos_slash(interaction: discord.Interaction, usuario_id: str, apagar: bool = False):
+    try:
+        uid = int(usuario_id.strip().strip("<@!>"))
+    except ValueError:
+        await interaction.response.send_message("❌ ID inválido. Cole só os números do ID.", ephemeral=True)
+        return
+    salvos = bot.banco.dados["cargos_salvos"]
+    registro = salvos.get(str(uid))
+    if not registro:
+        await interaction.response.send_message("ℹ️ Não tenho cargos guardados dessa pessoa.", ephemeral=True)
+        return
+    lista = ", ".join(f"<@&{i}>" for i in registro.get("cargos", [])) or "nenhum"
+    if apagar:
+        del salvos[str(uid)]
+        bot.banco.sujo = True
+        texto = f"🧹 Esqueci os cargos guardados de `{uid}` ({lista}). Se ela voltar, não recebe nada."
+    else:
+        texto = (f"🔁 Cargos guardados de `{uid}`: {lista}\n"
+                 f"Guardados em <t:{registro.get('quando', 0)}:f>. Use `apagar: True` para esquecer.")
+    await interaction.response.send_message(texto, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+# ==================== PERFIL (nome/apelido impróprio -> apelido padrão) ====================
+PERFIL_CD = {}   # id -> quando foi checado (evita checar duas vezes seguidas)
 
 def problema_no_nome(nome):
     """Devolve o motivo se o nome tem convite, golpe ou palavrão (senão None)."""
@@ -2656,7 +2726,7 @@ def problema_no_nome(nome):
     return None
 
 async def checar_perfil(membro):
-    """Nome/apelido impróprio? Troca o apelido por NICK_PADRAO e registra no #automod-profile. True = mexeu."""
+    """Nome/apelido impróprio? Troca o apelido por NICK_PADRAO. True = mexeu."""
     if membro.bot or membro.id == membro.guild.owner_id or (STAFF_ISENTA_DO_AUTOMOD and eh_staff(membro)):
         return False
     agora = time.monotonic()
@@ -2666,21 +2736,14 @@ async def checar_perfil(membro):
         PERFIL_CD.clear()
     PERFIL_CD[membro.id] = agora
 
-    guild = membro.guild
     motivo = problema_no_nome(membro.display_name)
-    if motivo:
-        acao = f"Apelido trocado para \"{NICK_PADRAO}\""
-        try:
-            await membro.edit(nick=NICK_PADRAO, reason=f"Automod: {motivo}")
-        except discord.HTTPException:
-            acao = "Só registrei (não consegui trocar o apelido: cargo acima do bot?)"
-        await log_automod(guild, membro, motivo, None, f"Nome: {membro.display_name}", acao, "perfil")
-        return True
-    outro = problema_no_nome(membro.name) or problema_no_nome(getattr(membro, "global_name", None))
-    if outro:
-        await log_automod(guild, membro, f"{outro} (nome de usuário)", None, f"Usuário: {membro.name}",
-                          "Só registrei (o apelido no servidor está ok)", "perfil")
-    return False
+    if not motivo:
+        return False
+    try:
+        await membro.edit(nick=NICK_PADRAO, reason=f"Automod: {motivo}")
+    except discord.HTTPException:
+        return False   # sem permissão (cargo da pessoa acima do cargo do bot?)
+    return True
 
 # ==================== BOOST (agradecimento) ====================
 TIPOS_BOOST = (
@@ -3837,7 +3900,7 @@ async def antes_da_manutencao():
 
 @tasks.loop(seconds=120)
 async def salvar_banco():
-    """A cada 2 minutos salva o XP/sorteios/AFK no Discord (só se mudou alguma coisa)."""
+    """A cada 2 minutos salva o XP/sorteios/AFK/cargos salvos no Discord (só se mudou alguma coisa)."""
     if bot.banco_carregado and bot.banco.sujo:
         try:
             await bot.banco.salvar()
@@ -3922,7 +3985,7 @@ async def on_ready():
                 if not bot.banco_carregado:
                     await enviar_alerta(
                         guild, f"⚠️ {NOME_SERVIDOR} - Banco de dados não carregou",
-                        f"Não consegui ler o arquivo do canal `#{NOME_CANAL_DADOS}`. Níveis (XP), sorteios e AFK ficam desligados "
+                        f"Não consegui ler o arquivo do canal `#{NOME_CANAL_DADOS}`. Níveis (XP), sorteios, AFK e cargos salvos ficam desligados "
                         f"até o bot reiniciar. **Nada foi apagado.** Se o erro continuar, veja o console da hospedagem."
                     )
                 await atualizar_cache_convites(guild)
@@ -3954,7 +4017,7 @@ async def on_member_join(membro):
         convite = await descobrir_convite(membro.guild)
     except Exception as e:
         print(f"[Aviso] Erro ao descobrir o convite: {e!r}")
-    for rotina in (dar_cargo_automatico, checar_perfil):
+    for rotina in (dar_cargo_automatico, restaurar_cargos, checar_perfil):
         try:
             await rotina(membro)
         except Exception as e:
@@ -3972,6 +4035,10 @@ async def on_member_join(membro):
 async def on_member_remove(membro):
     if membro.guild.id != GUILD_ID:
         return
+    try:
+        guardar_cargos_do_membro(membro)
+    except Exception as e:
+        print(f"[Aviso] Erro ao guardar os cargos de {membro}: {e!r}")
     try:
         await log_saida(membro)
     except Exception as e:
@@ -4079,14 +4146,14 @@ async def on_message(message):
                 print(f"[Aviso] Erro ao agradecer o impulso: {e!r}")
         return
 
-    # 1. Golpes / mensagens fake / links falsos (ban ou kick automático, sem exceção de staff)
+    # 1. Golpes / mensagens fake / links falsos (ban ou kick automático; staff só tem a mensagem apagada)
     try:
         if await filtro_golpes(message):
             return
     except Exception as e:
         print(f"[Aviso Automod] Erro no filtro de golpes: {e!r}")
 
-    # 2. Imagens proibidas (só IDÊNTICAS). Vem ANTES dos filtros abaixo para uma mensagem com palavrão + imagem proibida
+    # 2. Imagens proibidas (idênticas ou muito parecidas). Vem ANTES dos filtros abaixo para uma mensagem com palavrão + imagem proibida
     #    não ter só o texto apagado com a imagem nunca conferida.
     try:
         if await checar_imagens_proibidas(message):
@@ -4425,7 +4492,7 @@ async def status_slash(interaction: discord.Interaction):
         name="Filtros",
         value=(f"Golpes: {len(TERMOS_BAN)} termos + links falsos → {GOLPE_ACAO} • Palavrões: {len(PALAVROES)}\n"
                f"Imagens: {len(HASHES_FIXOS)} fixas + {len(bot.imagens_registradas)} por comando • "
-               f"só IDÊNTICAS → **{IMAGEM_ACAO}**"),
+               f"idênticas ou parecidas (tolerância {IMAGEM_TOLERANCIA}) → **{IMAGEM_ACAO}**"),
         inline=False
     )
     embed.add_field(name="Staff", value=f"Isenta do automod: {staff_automod} • isenta de golpe/imagem: {staff_tudo}", inline=False)
@@ -4440,8 +4507,8 @@ async def status_slash(interaction: discord.Interaction):
     rodape(embed, guild)
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-# ==================== COMANDOS DE IMAGENS BLOQUEADAS (só imagem IDÊNTICA) ====================
-@comando(name="bloquear_imagem", description="Bloqueia uma imagem: quem enviar ESSA mesma imagem será punido (idêntica).")
+# ==================== COMANDOS DE IMAGENS BLOQUEADAS (idêntica ou muito parecida) ====================
+@comando(name="bloquear_imagem", description="Bloqueia uma imagem: quem enviar ela (ou uma muito parecida) será punido.")
 @app_commands.describe(imagem="A imagem que deve ser bloqueada", nome="Um nome para você identificar depois (opcional)")
 @exige(administrator=True)
 async def bloquear_imagem_slash(interaction: discord.Interaction, imagem: discord.Attachment, nome: Optional[str] = None):
@@ -4482,7 +4549,7 @@ async def listar_imagens_slash(interaction: discord.Interaction):
     texto = (
         f"🚫 **Imagens bloqueadas por comando:** {len(entradas)}/{LIMITE_IMAGENS_REGISTRADAS}\n"
         f"📌 **Hashes fixos no código:** {len(HASHES_FIXOS)}\n"
-        f"⚙️ **Só imagem IDÊNTICA é punida** → {IMAGEM_ACAO}\n\n"
+        f"⚙️ **Imagem idêntica ou muito parecida** (tolerância {IMAGEM_TOLERANCIA}) → {IMAGEM_ACAO}\n\n"
         + ("\n".join(linhas) if linhas else "_Nenhuma ainda. Use /bloquear_imagem._")
     )
     if len(texto) > 1900:
@@ -4512,12 +4579,13 @@ async def testar_imagem_slash(interaction: discord.Interaction, imagem: discord.
         f"```\naverage: {h['average']}\nphash:   {h['phash']}\ndhash:   {h['dhash']}\n```"
     )
     if achado:
-        origem, detalhe = achado
-        texto += f"\n🚫 **É IDÊNTICA a uma imagem bloqueada** — `{origem}` (`{detalhe}`). Quem enviar isso {texto_acao_imagem()}."
+        origem, _, dist = achado
+        como = "IDÊNTICA a" if dist == 0 else "MUITO PARECIDA com"
+        texto += f"\n🚫 **É {como} uma imagem bloqueada** — `{origem}` (diferença {dist}). Quem enviar isso {texto_acao_imagem()}."
     else:
-        texto += "\n✅ **Não é igual a nenhuma imagem bloqueada** — o bot não faria nada."
+        texto += "\n✅ **Não é parecida o bastante com nenhuma imagem bloqueada** — o bot não faria nada."
         if menor:
-            texto += f"\n-# A mais próxima ficou a {menor[0]} de distância de `{menor[1]}`, mas só imagem IDÊNTICA (distância 0) conta."
+            texto += f"\n-# A mais próxima ficou a {menor[0]} de diferença de `{menor[1]}` (o bot só pune até {IMAGEM_TOLERANCIA})."
         elif not (HASHES_FIXOS or HASHES_REGISTRADOS):
             texto += "\n-# Ainda não há nenhuma imagem bloqueada."
     await interaction.followup.send(texto)
@@ -4537,7 +4605,7 @@ async def painel_verificacao_slash(interaction: discord.Interaction):
     await interaction.channel.send(embed=embed, view=ViewVerificar())
     await interaction.response.send_message("✅ Painel de verificação enviado!", ephemeral=True)
 
-# ==================== /SETUP (cria os canais de logs, automod e tickets) ====================
+# ==================== /SETUP (cria os canais de logs e tickets) ====================
 async def criar_canal_publico(guild, nome, topico):
     """Canal que todo mundo lê, mas só o bot escreve (boas-vindas, sugestões)."""
     permissoes = {
@@ -4546,7 +4614,7 @@ async def criar_canal_publico(guild, nome, topico):
     }
     return await guild.create_text_channel(nome, overwrites=permissoes, topic=topico, reason="Canal criado pelo /setup")
 
-@comando(name="setup", description="Cria os canais de logs, automod e tickets do bot (privados, só a staff vê).")
+@comando(name="setup", description="Cria os canais de logs e tickets do bot (privados, só a staff vê).")
 @app_commands.describe(publicos="Também cria #boas-vindas e #sugestoes (públicos, só leitura)")
 @exige(administrator=True)
 async def setup_slash(interaction: discord.Interaction, publicos: bool = False):
