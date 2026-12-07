@@ -296,6 +296,51 @@ IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1431364353482948
 MINIATURA_PAINEL_BOOSTER = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 SORTEIO_PESO_BOOSTER = 3            # nos sorteios, booster tem X vezes mais chance (1 = igual aos outros). Combine com o texto acima!
 
+# ==================== PAINEL NATAL 2026 (botão que dá/tira o cargo) ====================
+CANAL_NATAL = 1579502682702356532
+CARGO_NATAL = 1579501253845852250
+NATAL_TEXTO = """🎄 **NATAL 2026 NA K7NG** 🎅
+
+O clima de fim de ano chegou no servidor! Resgate seu cargo exclusivo de temporada e entre no espírito natalino com a galera da **k7ng**.
+
+**Como pegar:**
+Reaja abaixo para adicionar o cargo ao seu perfil:
+
+🎁 — **Natal 2026**
+
+*Cargo por tempo limitado. Garanta o seu antes da virada do ano!* ✨"""
+
+@comando(name="painel_natal", description="Envia o painel de cargo do Natal 2026 no canal configurado.")
+@exige(administrator=True)
+async def painel_natal_slash(interaction: discord.Interaction):
+    guild = interaction.guild
+    canal = guild.get_channel(CANAL_NATAL)
+    cargo = guild.get_role(CARGO_NATAL)
+    if not isinstance(canal, discord.TextChannel):
+        await interaction.response.send_message("❌ Não achei o canal do painel de Natal. Confira o ID e se o bot enxerga o canal.", ephemeral=True)
+        return
+    if cargo is None:
+        await interaction.response.send_message("❌ Não achei o cargo do Natal. Confira o ID.", ephemeral=True)
+        return
+    if not cargo_seguro(guild, cargo):
+        await interaction.response.send_message(
+            "❌ Não consigo entregar esse cargo: ele está **acima do cargo do bot** ou tem permissão perigosa. "
+            "Suba o cargo do bot na lista de cargos.", ephemeral=True)
+        return
+    embed = discord.Embed(description=NATAL_TEXTO, color=COR)
+    embed.set_footer(text=f"{NOME_SERVIDOR} • Natal 2026")
+    botao = BotaoCargo(cargo.id, "Natal 2026")
+    botao.item.emoji = "🎁"
+    botao.item.style = discord.ButtonStyle.success
+    view = discord.ui.View(timeout=None)
+    view.add_item(botao)
+    try:
+        await canal.send(embed=embed, view=view)
+    except discord.HTTPException as e:
+        await interaction.response.send_message(f"❌ Não consegui enviar em {canal.mention} ({type(e).__name__}). Confira as permissões do bot.", ephemeral=True)
+        return
+    await interaction.response.send_message(f"✅ Painel de Natal enviado em {canal.mention}!", ephemeral=True)
+    
 # ======================================================================
 # 👋 6) BOAS-VINDAS / DESPEDIDA (estilo Loritta)
 # ======================================================================
