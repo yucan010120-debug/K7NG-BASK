@@ -2357,12 +2357,11 @@ async def baixar_imagem(url, anexo=None):
 async def checar_imagens_proibidas(message, so_embeds=False):
     """
     Confere as imagens da mensagem. Se alguma for IGUAL ou MUITO PARECIDA com uma imagem bloqueada, apaga a mensagem
-    e pune conforme IMAGEM_ACAO ("kick" por padrão). Retorna True se tratou.
+    e pune conforme IMAGEM_ACAO. Staff isenta: só tem a mensagem apagada (com log). Retorna True se tratou.
     """
     if not HASHES_REGISTRADOS and not HASHES_FIXOS:
-        return False   # nenhuma imagem bloqueada ainda: nem precisa baixar as imagens do chat
-    if STAFF_ISENTA_DE_TUDO and eh_staff(message.author):
-        return False   # staff não é punida (nem tem imagem conferida)
+        return False   # nenhuma imagem bloqueada ainda
+    eh_da_staff = STAFF_ISENTA_DE_TUDO and eh_staff(message.author)
     fontes = coletar_fontes_imagem(message, so_embeds)
     if not fontes:
         return False
@@ -2375,7 +2374,6 @@ async def checar_imagens_proibidas(message, so_embeds=False):
             print(f"[Aviso Imagens] Não consegui baixar a imagem para conferir: {url}")
             continue
         try:
-            # Cálculo pesado numa thread separada: o bot continua respondendo normalmente
             _, achado, _ = await loop.run_in_executor(None, avaliar_imagem, dados)
         except Exception as e:
             print(f"[Aviso Imagens] Erro ao analisar a imagem {url}: {e}")
@@ -2384,6 +2382,7 @@ async def checar_imagens_proibidas(message, so_embeds=False):
             continue
 
         origem, detalhe, dist = achado
+        print(f"[Imagens] Imagem bloqueada detectada de {message.author} ({message.author.id}): {origem}, diferença {dist}")
         marcar_ignorar(message.id)
         try:
             await message.delete()
@@ -2391,10 +2390,14 @@ async def checar_imagens_proibidas(message, so_embeds=False):
             pass
         guild, autor = message.guild, message.author
         motivo = "Envio de imagem proibida."
-        prova = (dados, nome_seguro(nome))   # a imagem vai anexada no log (o link morre ao apagar a mensagem)
+        prova = (dados, nome_seguro(nome))
         parecida = "idêntica" if dist == 0 else f"muito parecida (diferença {dist})"
         detalhe_log = f"imagem {parecida} • {origem} ({detalhe})"
-        if IMAGEM_ACAO == "ban":
+
+        if eh_da_staff:
+            await log_punicao(guild, autor, bot.user, f"Imagem apagada (staff isenta de punição) • {detalhe_log}", motivo,
+                              prova_url=url, prova_arquivo=prova)
+        elif IMAGEM_ACAO == "ban":
             await executar_banimento(guild, autor, bot.user, motivo, f"Ban (Automático) • {detalhe_log}",
                                      prova_url=url, prova_arquivo=prova, apagar_segundos=3600)
         elif IMAGEM_ACAO == "kick":
