@@ -4687,6 +4687,182 @@ async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Rol
     await bot.banco.salvar(interaction.guild)
     await interaction.followup.send(f"✅ {cargo.mention} removido.")
 
+# ==================== COMANDOS POR PREFIXO ( ! e ? ) ====================
+# COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
+# Não é para rodar este arquivo sozinho.
+from types import SimpleNamespace
+
+bot.command_prefix = ("!", "?")
+SEM_MOTIVO = "Sem motivo especificado"
+
+@bot.listen("on_message")
+async def processar_prefixo(message):
+    # Necessário porque o seu @bot.event on_message substitui o processamento padrão de comandos
+    if message.guild and message.guild.id == GUILD_ID:
+        await bot.process_commands(message)
+
+async def responder(ctx, texto):
+    try:
+        await ctx.send(texto[:1900], allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        pass
+
+async def pode_punir(ctx, alvo):
+    """Mesma checagem de hierarquia dos comandos de barra."""
+    erro = checar_hierarquia(SimpleNamespace(guild=ctx.guild, user=ctx.author), alvo)
+    if erro:
+        await responder(ctx, f"❌ {erro}")
+    return not erro
+
+@bot.command(name="mute", aliases=["mutar"])
+@commands.guild_only()
+@commands.has_permissions(moderate_members=True)
+async def prefixo_mute(ctx, membro: discord.Member, tempo: str = "10m", *, motivo: str = ""):
+    # "?mute @x 30" = 30 minutos | "30m", "2h", "1d" | sem tempo = 10 minutos
+    segundos = int(tempo) * 60 if tempo.isdecimal() else parse_duracao(tempo)
+    if segundos is None:   # não era um tempo: faz parte do motivo
+        motivo, segundos = f"{tempo} {motivo}".strip(), 600
+    if not await pode_punir(ctx, membro):
+        return
+    minutos = max(1, min(segundos // 60, 40320))
+    ok = await aplicar_mute(ctx.guild, membro, ctx.author, minutos, motivo or SEM_MOTIVO, "Mute (Comando)")
+    await responder(ctx, f"✅ {membro.mention} foi silenciado por {formatar_duracao(minutos)}." if ok
+                    else "❌ Não consegui silenciar. Confira o cargo e as permissões do bot.")
+
+@bot.command(name="unmute", aliases=["desmutar"])
+@commands.guild_only()
+@commands.has_permissions(moderate_members=True)
+async def prefixo_unmute(ctx, membro: discord.Member):
+    if not await pode_punir(ctx, membro):
+        return
+    if not membro.is_timed_out():
+        await responder(ctx, "ℹ️ Esse membro não está silenciado.")
+        return
+    try:
+        await membro.timeout(None, reason=f"{ctx.author.name} | Unmute")
+    except discord.HTTPException:
+        await responder(ctx, "❌ Não consegui remover o silenciamento.")
+        return
+    await log_punicao(ctx.guild, membro, ctx.author, "Desmutado (Comando)", "Silenciamento removido por comando.", tipo="mute")
+    await responder(ctx, f"✅ {membro.mention} não está mais silenciado.")
+
+@bot.command(name="kick", aliases=["expulsar"])
+@commands.guild_only()
+@commands.has_permissions(kick_members=True)
+async def prefixo_kick(ctx, membro: discord.Member, *, motivo: str = SEM_MOTIVO):
+    if not await pode_punir(ctx, membro):
+        return
+    if await executar_expulsao(ctx.guild, membro, ctx.author, motivo, "Expulsão (Comando)"):
+        await responder(ctx, f"👢 {membro.mention} foi expulso.")
+        await contar_acao_staff(ctx.guild, ctx.author, "kick", membro.id)   # anti-nuke
+    else:
+        await responder(ctx, "❌ Não consegui expulsar. Confira o cargo do bot.")
+
+@bot.command(name="ban", aliases=["banir"])
+@commands.guild_only()
+@commands.has_permissions(ban_members=True)
+async def prefixo_ban(ctx, usuario: discord.User, *, motivo: str = SEM_MOTIVO):
+    alvo = ctx.guild.get_member(usuario.id) or usuario
+    if not await pode_punir(ctx, alvo):
+        return
+    if await executar_banimento(ctx.guild, alvo, ctx.author, motivo, "Banimento (Comando)"):
+        await responder(ctx, f"🔨 {usuario.mention} foi banido.")
+        await contar_acao_staff(ctx.guild, ctx.author, "ban", usuario.id)   # anti-nuke
+    else:
+        await responder(ctx, "❌ Não consegui banir. Confira o cargo do bot.")
+
+@bot.command(name="unban", aliases=["desbanir"])
+@commands.guild_only()
+@commands.has_permissions(ban_members=True)
+async def prefixo_unban(ctx, usuario: discord.User, *, motivo: str = SEM_MOTIVO):
+    try:
+        await ctx.guild.unban(usuario, reason=f"{ctx.author.name} | {motivo}"[:480])
+    except discord.NotFound:
+        await responder(ctx, "ℹ️ Esse usuário não está banido.")
+        return
+    except discord.HTTPException:
+        await responder(ctx, "❌ Não consegui desbanir.")
+        return
+    await log_punicao(ctx.guild, usuario, ctx.author, "Desbanimento (Comando)", motivo)
+    await responder(ctx, f"✅ `{usuario.id}` foi desbanido.")
+
+@bot.command(name="warn", aliases=["avisar"])
+@commands.guild_only()
+@commands.has_permissions(moderate_members=True)
+async def prefixo_warn(ctx, membro: discord.Member, *, motivo: str):
+    if not await pode_punir(ctx, membro):
+        return
+    await registrar_warn(ctx.guild, membro.id, ctx.author.id, motivo)
+    total = len(warns_ativos(membro.id))
+    try:
+        await membro.send(f"⚠️ **{NOME_SERVIDOR}** — você recebeu um aviso (warn #{total}).\n**Motivo:** {motivo}"[:1900])
+    except discord.HTTPException:
+        pass
+    await log_punicao(ctx.guild, membro, ctx.author, f"Warn #{total}", motivo, tipo="mute")
+    extra = await escalar_warn(ctx.guild, membro, total)
+    await responder(ctx, f"⚠️ {membro.mention} recebeu o warn **#{total}**.{extra}")
+
+@bot.command(name="warns")
+@commands.guild_only()
+@commands.has_permissions(moderate_members=True)
+async def prefixo_warns(ctx, membro: discord.Member):
+    lista = warns_ativos(membro.id)
+    if not lista:
+        await responder(ctx, f"✅ {membro.mention} não tem warns ativos.")
+        return
+    linhas = [f"**#{i}** — <t:{w['quando']}:d> por <@{w['staff']}>: {w['motivo'][:100]}" for i, w in enumerate(lista[:15], 1)]
+    await responder(ctx, f"⚠️ **{len(lista)} warn(s)** de {membro.mention}:\n" + "\n".join(linhas))
+
+@bot.command(name="limparwarns", aliases=["limpar_warns"])
+@commands.guild_only()
+@commands.has_permissions(administrator=True)
+async def prefixo_limpar_warns(ctx, membro: discord.Member):
+    n = await limpar_warns(membro.id)
+    await responder(ctx, f"🧹 {n} warn(s) de {membro.mention} apagado(s).")
+
+@bot.command(name="limpar", aliases=["clear"])
+@commands.guild_only()
+@commands.has_permissions(manage_messages=True)
+async def prefixo_limpar(ctx, quantidade: int):
+    if not 1 <= quantidade <= 100:
+        await responder(ctx, "❌ Use um número de 1 a 100.")
+        return
+    try:
+        apagadas = await ctx.channel.purge(limit=quantidade + 1)   # +1 = a própria mensagem do comando
+    except discord.HTTPException:
+        await responder(ctx, "❌ Não consegui apagar. Confira a permissão Gerenciar Mensagens.")
+        return
+    await ctx.send(f"🧹 {max(0, len(apagadas) - 1)} mensagem(ns) apagada(s).", delete_after=5)
+
+@bot.command(name="ajuda", aliases=["help"])
+@commands.guild_only()
+@commands.has_permissions(moderate_members=True)
+async def prefixo_ajuda(ctx):
+    await responder(ctx, (
+        "🛡️ **Comandos (use ! ou ?)**\n"
+        "`?mute @membro [30m/2h/1d] [motivo]`\n`?unmute @membro`\n"
+        "`?kick @membro [motivo]`\n`?ban @membro ou ID [motivo]`\n`?unban ID [motivo]`\n"
+        "`?warn @membro motivo`\n`?warns @membro`\n`?limparwarns @membro`\n`?limpar 20`"
+    ))
+
+@bot.event
+async def on_command_error(ctx, erro):
+    if isinstance(erro, commands.CommandNotFound):
+        return   # mensagens tipo "!!!" ou "??" não geram resposta
+    if isinstance(erro, commands.MissingPermissions):
+        await responder(ctx, "❌ Você não tem permissão para usar esse comando.")
+    elif isinstance(erro, (commands.MissingRequiredArgument, commands.BadArgument)):
+        await responder(ctx, "❌ Faltou algo ou não achei o usuário. Veja como usar em `?ajuda`.")
+    elif not isinstance(erro, commands.CheckFailure):
+        print(f"[ERRO] {ctx.prefix}{ctx.command}: {erro!r}")
+        await responder(ctx, "❌ Deu um erro inesperado. Veja o console do bot.")
+
+@bot.listen("on_command_completion")
+async def log_comando_prefixo(ctx):
+    await enviar_log(ctx.guild, "geral", "⌨️ Comando usado",
+                     f"👤 {ctx.author.mention} usou em {ctx.channel.mention}\n{bloco(ctx.message.content, 300)}",
+                     usuario=ctx.author)
+
 # ===================== INÍCIO =====================
 if __name__ == "__main__":
     if not GUILD_ID:
