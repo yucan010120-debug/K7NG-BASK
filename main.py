@@ -89,13 +89,106 @@ CARGO_BOOSTER = 0               # cargo Booster (aparece no painel). 0 = o bot u
 CARGO_BOOSTER_RESGATE = 0       # cargo entregue no botão "Resgatar cargo" do painel Booster (0 = o botão abre um ticket em vez disso)
 CARGOS_TRAVAR = []              # cargos de membro que o /lockdown também trava (além do @everyone). Ex.: [123, 456]
 
-# ---------- 🔁 Cargos que voltam sozinhos quando a pessoa sai e entra de novo (ex.: giveaway lock) ----------
-# Quem sai do servidor para tirar o cargo de bloqueio recebe o cargo DE VOLTA assim que entrar.
-# >>> COLOQUE AQUI O ID DO CARGO DO GIVEAWAY LOCK (senão esta função não faz nada) <<<
-CARGOS_PERSISTENTES = []            # IDs dos cargos que o bot devolve. Ex.: [123456789012345678]
-PERSISTIR_TODOS_OS_CARGOS = True   # True = devolve TODOS os cargos (menos os de booster e os com permissão perigosa)
-CARGOS_SALVOS_VALIDADE_DIAS = 60    # se a pessoa ficar mais que isso fora do servidor, o bot esquece os cargos dela
+# ==================== CARGOS FIXOS ====================
+def guardar_cargos_do_membro(membro):
+    """Quando alguém SAI: guarda só os cargos que estão na lista."""
+    if membro.bot or not bot.banco_carregado:
+        return
+    salvos = bot.banco.dados["cargos_salvos"]
+    limite = time.time() - CARGOS_SALVOS_VALIDADE_DIAS * 86400
+    for uid in [u for u, d in salvos.items() if d.get("quando", 0) < limite]:
+        del salvos[uid]
+        bot.banco.sujo = True
 
+    fixos = set(bot.banco.dados["cargos_fixos"])
+    antigos = salvos.get(str(membro.id), {}).get("cargos", [])   # o que ainda não foi devolvido
+    atuais = [c.id for c in membro.roles]
+    ids = [i for i in set(antigos + atuais) if i in fixos]
+    if ids:
+        salvos[str(membro.id)] = {"cargos": ids, "quando": int(time.time())}
+        bot.banco.sujo = True
+
+async def restaurar_cargos(membro):
+    """Quando alguém ENTRA: devolve os cargos guardados."""
+    if membro.bot or not bot.banco_carregado:
+        return
+    salvos = bot.banco.dados["cargos_salvos"]
+    registro = salvos.get(str(membro.id))
+    if not registro:
+        return
+    if time.time() - registro.get("quando", 0) > CARGOS_SALVOS_VALIDADE_DIAS * 86400:
+        del salvos[str(membro.id)]
+        bot.banco.sujo = True
+        return
+
+    guild = membro.guild
+    fixos = set(bot.banco.dados["cargos_fixos"])
+    desejados = [c for c in (guild.get_role(i) for i in registro["cargos"] if i in fixos) if c]
+    dar = [c for c in desejados if cargo_seguro(guild, c)]
+    if dar:
+        try:
+            await membro.add_roles(*dar, reason="Cargo fixo: a pessoa voltou ao servidor")
+        except discord.HTTPException as e:
+            print(f"[Aviso] Não consegui devolver os cargos a {membro}: {e}")
+            return
+
+    faltou = [c.id for c in desejados if c not in dar]
+    if faltou:
+        registro["cargos"] = faltou
+        print(f"[Aviso] Há cargos que não posso devolver a {membro}. Confira a posição do cargo do bot.")
+    else:
+        del salvos[str(membro.id)]
+    bot.banco.sujo = True
+    if dar:
+        await enviar_log(guild, "membros", "♻️ Cargos devolvidos",
+                         f"{membro.mention} recebeu de volta: " + ", ".join(c.mention for c in dar),
+                         cor=COR_VERDE, usuario=membro)
+
+cargofixo_grupo = app_commands.Group(
+    name="cargofixo", description="Cargos que voltam quando a pessoa sai e entra", guild_only=True,
+    default_permissions=discord.Permissions(manage_roles=True)
+)
+bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
+
+@cargofixo_grupo.command(name="adicionar", description="Adiciona um cargo à lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_adicionar(interaction: discord.Interaction, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not bot.banco_carregado:
+        await interaction.followup.send("⏳ O banco ainda não carregou. Tente de novo.")
+        return
+    if not cargo_seguro(interaction.guild, cargo):
+        await interaction.followup.send("❌ Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa.")
+        return
+    lista = bot.banco.dados["cargos_fixos"]
+    if cargo.id in lista:
+        await interaction.followup.send("ℹ️ Esse cargo já está na lista.")
+        return
+    lista.append(cargo.id)
+    await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {cargo.mention} adicionado.")
+
+@cargofixo_grupo.command(name="listar", description="Mostra os cargos da lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_listar(interaction: discord.Interaction):
+    if not bot.banco_carregado:
+        await interaction.response.send_message("⏳ O banco ainda não carregou. Tente de novo.", ephemeral=True)
+        return
+    lista = bot.banco.dados["cargos_fixos"]
+    texto = "\n".join(f"• <@&{i}>" for i in lista) or "Nenhum cargo na lista."
+    await interaction.response.send_message(f"🔁 **Cargos fixos:**\n{texto}"[:1900], ephemeral=True)
+
+@cargofixo_grupo.command(name="remover", description="Tira um cargo da lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not bot.banco_carregado or cargo.id not in bot.banco.dados["cargos_fixos"]:
+        await interaction.followup.send("ℹ️ Esse cargo não está na lista (ou o banco não carregou).")
+        return
+    bot.banco.dados["cargos_fixos"].remove(cargo.id)
+    await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {cargo.mention} removido.")
+    
 # ---------- 📜 LOGS SEPARADOS (LOGS / TICKETS) ----------
 # Cada tipo de log vai para um canal diferente. Se você já tem o canal, coloque o ID no lugar do 0.
 # Com 0, o bot procura um canal com aquele nome (aceita nome decorado tipo 〖📄〗「logs-geral」) e, se não achar, CRIA um privado.
@@ -223,7 +316,7 @@ Patrocionio:
 
 Lembre-se: Nossa equipe está pronta para investigar e resolver qualquer situação de forma rápida e justa. Sua privacidade será respeitada durante todo o processo!"""
 TICKET_PAINEL_RODAPE = "Atendimento Oficial K7NG"
-IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963737737371728/file_0000000076c8820ea907c48aa96bda97.png?ex=6b0ed56d&is=6b0d83ed&hm=5b5de0a537215e7aae42c179235630918429352dfe3c4e041de81bec17506284&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
+IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746862723792976/file_00000000b6f8820e89cda7b25d5a77a4.png?ex=6b23df62&is=6b228de2&hm=c7eb9beb4644e9b3e65fbe3bfa46a03d7a77d757932ffda8c9b601b35f81bdbe&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
 MINIATURA_PAINEL_TICKETS = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 IMAGEM_TICKET_ABERTO = ""           # 🖼️ imagem dentro do ticket, na mensagem de abertura (opcional)
 TICKET_MENU_PLACEHOLDER = "Selecione o setor do suporte..."
@@ -292,7 +385,7 @@ BOOSTER_VANTAGENS = [                                              # uma vantage
     "Permissões Extras: Mais liberdade nos chats (emojis, figurinhas e links).",
 ]
 BOOSTER_COR = 0xE91EC8              # cor da barra do painel (rosa/magenta)
-IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963738127568966/file_000000005e04820e933a8b3979f24b9d.png?ex=6b0ed56d&is=6b0d83ed&hm=5b5de0a537215e7aae42c179235630918429352dfe3c4e041de81bec17506284&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo das vantagens (cole o link da imagem)
+IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746861578625065/file_000000008888820ead7fb031dd9c85ed.png?ex=6b23df61&is=6b228de1&hm=754f5670199a1368f157400df9104bf482bd53ad892663a2f315e01759a44da6&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo das vantagens (cole o link da imagem)
 MINIATURA_PAINEL_BOOSTER = ""       # 🖼️ imagem pequena no canto do painel (opcional)
 SORTEIO_PESO_BOOSTER = 3            # nos sorteios, booster tem X vezes mais chance (1 = igual aos outros). Combine com o texto acima!
     
@@ -315,7 +408,7 @@ BOAS_VINDAS_LINHAS = [
     "💎 Quer vantagens exclusivas? Vire booster e confira em {booster}!",
     "Aproveita e se diverte! Você é o membro nº **{membros}**. 🚀",
 ]
-BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1431364353482948608/1576963738559586344/file_00000000dc90820ebfbba9996c594ea5.png?ex=6b0ed56d&is=6b0d83ed&hm=0c01e1fb258a38b847e196c4ec29c754269382249ae077642ab6cfd9cac95dae&"         # 🖼️ ESPAÇO PARA IMAGEM: link de um banner fixo. Se vazio e BOAS_VINDAS_CARTAO=True, o bot desenha um cartão com a foto do membro
+BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746862090199161/file_000000003eb4820e93361eed2134e878.png?ex=6b23df61&is=6b228de1&hm=c8b8bbada00aa80c15460e814d468696abe21b050b43437651ec090fe7649e2a&"         # 🖼️ ESPAÇO PARA IMAGEM: link de um banner fixo. Se vazio e BOAS_VINDAS_CARTAO=True, o bot desenha um cartão com a foto do membro
 BOAS_VINDAS_CARTAO = True
 BOAS_VINDAS_DM = ""             # (opcional) mensagem enviada no privado do membro. Vazio = não envia. Aceita as mesmas variáveis
 BOAS_VINDAS_APAGAR_SEG = 0      # apagar a mensagem de boas-vindas depois de X segundos (0 = nunca)
@@ -2355,57 +2448,40 @@ async def baixar_imagem(url, anexo=None):
         return None
 
 async def checar_imagens_proibidas(message, so_embeds=False):
-    """
-    Confere as imagens da mensagem. Se alguma for IGUAL ou MUITO PARECIDA com uma imagem bloqueada, apaga a mensagem
-    e pune conforme IMAGEM_ACAO. Staff isenta: só tem a mensagem apagada (com log). Retorna True se tratou.
-    """
-    if not HASHES_REGISTRADOS and not HASHES_FIXOS:
-        return False   # nenhuma imagem bloqueada ainda
-    eh_da_staff = STAFF_ISENTA_DE_TUDO and eh_staff(message.author)
+    autor, guild = message.author, message.guild
     fontes = coletar_fontes_imagem(message, so_embeds)
     if not fontes:
         return False
+    print(f"[TESTE] {len(fontes)} imagem(ns) de {autor}. Bloqueadas na memória: "
+          f"{len(HASHES_REGISTRADOS) + len(HASHES_FIXOS)}")
+    if not HASHES_REGISTRADOS and not HASHES_FIXOS:
+        return False
 
-    baixados = await asyncio.gather(*(baixar_imagem(url, anexo) for url, _, anexo in fontes))
-    loop = asyncio.get_running_loop()
-
-    for (url, nome, _), dados in zip(fontes, baixados):
+    for url, nome, anexo in fontes:
+        dados = await baixar_imagem(url, anexo)
         if not dados:
-            print(f"[Aviso Imagens] Não consegui baixar a imagem para conferir: {url}")
+            print("[TESTE] Falhou ao baixar a imagem.")
             continue
         try:
-            _, achado, _ = await loop.run_in_executor(None, avaliar_imagem, dados)
+            _, achado, menor = await asyncio.get_running_loop().run_in_executor(None, avaliar_imagem, dados)
         except Exception as e:
-            print(f"[Aviso Imagens] Erro ao analisar a imagem {url}: {e}")
+            print(f"[TESTE] Erro ao analisar: {e!r}")
             continue
         if not achado:
+            print(f"[TESTE] Não reconheceu. Mais próxima: {menor}")
             continue
 
-        origem, detalhe, dist = achado
-        print(f"[Imagens] Imagem bloqueada detectada de {message.author} ({message.author.id}): {origem}, diferença {dist}")
+        print(f"[TESTE] Reconheceu. Cargo mais alto de quem enviou: {autor.top_role.name} | "
+              f"do bot: {guild.me.top_role.name} | bot pode punir: {bot_pode_punir(guild, autor)}")
         marcar_ignorar(message.id)
         try:
             await message.delete()
-        except discord.HTTPException:
-            pass
-        guild, autor = message.guild, message.author
-        motivo = "Envio de imagem proibida."
-        prova = (dados, nome_seguro(nome))
-        parecida = "idêntica" if dist == 0 else f"muito parecida (diferença {dist})"
-        detalhe_log = f"imagem {parecida} • {origem} ({detalhe})"
-
-        if eh_da_staff:
-            await log_punicao(guild, autor, bot.user, f"Imagem apagada (staff isenta de punição) • {detalhe_log}", motivo,
-                              prova_url=url, prova_arquivo=prova)
-        elif IMAGEM_ACAO == "ban":
-            await executar_banimento(guild, autor, bot.user, motivo, f"Ban (Automático) • {detalhe_log}",
-                                     prova_url=url, prova_arquivo=prova, apagar_segundos=3600)
-        elif IMAGEM_ACAO == "kick":
-            await executar_expulsao(guild, autor, bot.user, motivo, f"Expulsão (Automático) • {detalhe_log}",
-                                    prova_url=url, prova_arquivo=prova)
-        else:
-            await log_punicao(guild, autor, bot.user, f"Imagem apagada (sem punição) • {detalhe_log}", motivo,
-                              prova_url=url, prova_arquivo=prova)
+        except discord.HTTPException as e:
+            print(f"[TESTE] Não consegui apagar: {e!r}")
+        ok = await executar_expulsao(guild, autor, bot.user, "Envio de imagem proibida.",
+                                     "Expulsão (Automático)", prova_url=url,
+                                     prova_arquivo=(dados, nome_seguro(nome)))
+        print(f"[TESTE] Kick funcionou: {ok}")
         return True
     return False
 
