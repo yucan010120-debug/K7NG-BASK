@@ -67,7 +67,7 @@ CANAL_GERAL = 1372306050820083857              # vira o {geral} na mensagem de b
 CANAL_REGRAS = 1372306050627403779             # vira o {regras}
 CANAL_VIDEOS = 1372306052363849843             # vira o {videos}
 CANAL_TICKETS = 1529658109654470676            # vira o {tickets}: canal onde fica o painel para abrir ticket
-CANAL_BOOSTER = 1493668348440088596            # vira o {booster}: canal do painel "Seja Booster" e dos agradecimentos de impulso
+CANAL_BOOSTER = 1536059940676960266            # vira o {booster}: canal do painel "Seja Booster" e dos agradecimentos de impulso
 CANAL_SUGESTOES = 0          # canal das sugestões (/sugestao)
 CANAL_SORTEIOS = 1375133597027012658           # canal padrão dos sorteios (0 = o canal onde você usar /sorteio criar)
 
@@ -4867,7 +4867,7 @@ async def log_comando_prefixo(ctx):
 # COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
 
 # 👇 COLE AQUI o ID do(s) cargo(s) da staff que pode usar esses comandos. Ex.: {1419480774964674660}
-CARGOS_QUE_GERENCIAM = set{1419480774964674660}
+CARGOS_QUE_GERENCIAM = set( 1419480774964674660 )
 
 def pode_gerenciar_cargos():
     async def checar(interaction: discord.Interaction):
