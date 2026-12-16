@@ -4867,7 +4867,7 @@ async def log_comando_prefixo(ctx):
 # COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
 
 # 👇 COLE AQUI o ID do(s) cargo(s) da staff que pode usar esses comandos. Ex.: {1419480774964674660}
-CARGOS_QUE_GERENCIAM = set(1419480774964674660)
+CARGOS_QUE_GERENCIAM = set{1419480774964674660}
 
 def pode_gerenciar_cargos():
     async def checar(interaction: discord.Interaction):
