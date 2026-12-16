@@ -1026,14 +1026,14 @@ def eh_staff(membro):
         return True
     return any(membro.get_role(i) for i in CARGOS_STAFF_EXTRA)
     
-    def canal_ignorado(canal):
+  def canal_ignorado(canal):
     if canal is None:
         return False
     if canal.id in CANAIS_IGNORADOS:
         return True
     cat_id = getattr(canal, "category_id", None)
     return cat_id in CATEGORIAS_IGNORADAS
-
+      
 def eh_novato(membro):
     entrou = getattr(membro, "joined_at", None)
     if not entrou:
