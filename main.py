@@ -100,7 +100,7 @@ def guardar_cargos_do_membro(membro):
         del salvos[uid]
         bot.banco.sujo = True
 
-    fixos = set(bot.banco.dados["cargos_fixos"])
+    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
     antigos = salvos.get(str(membro.id), {}).get("cargos", [])   # o que ainda não foi devolvido
     atuais = [c.id for c in membro.roles]
     ids = [i for i in set(antigos + atuais) if i in fixos]
@@ -122,7 +122,7 @@ async def restaurar_cargos(membro):
         return
 
     guild = membro.guild
-    fixos = set(bot.banco.dados["cargos_fixos"])
+    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
     desejados = [c for c in (guild.get_role(i) for i in registro["cargos"] if i in fixos) if c]
     dar = [c for c in desejados if cargo_seguro(guild, c)]
     if dar:
@@ -4658,7 +4658,7 @@ async def cargofixo_adicionar(interaction: discord.Interaction, cargo: discord.R
     if not cargo_seguro(interaction.guild, cargo):
         await interaction.followup.send("❌ Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa.")
         return
-    lista = bot.banco.dados["cargos_fixos"]
+    lista = bot.banco.dados.setdefault("cargos_fixos", [])
     if cargo.id in lista:
         await interaction.followup.send("ℹ️ Esse cargo já está na lista.")
         return
@@ -4672,7 +4672,7 @@ async def cargofixo_listar(interaction: discord.Interaction):
     if not bot.banco_carregado:
         await interaction.response.send_message("⏳ O banco ainda não carregou. Tente de novo.", ephemeral=True)
         return
-    lista = bot.banco.dados["cargos_fixos"]
+    lista = bot.banco.dados.setdefault("cargos_fixos", [])
     texto = "\n".join(f"• <@&{i}>" for i in lista) or "Nenhum cargo na lista."
     await interaction.response.send_message(f"🔁 **Cargos fixos:**\n{texto}"[:1900], ephemeral=True)
 
@@ -4680,10 +4680,10 @@ async def cargofixo_listar(interaction: discord.Interaction):
 @exige_exec(manage_roles=True)
 async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Role):
     await interaction.response.defer(ephemeral=True)
-    if not bot.banco_carregado or cargo.id not in bot.banco.dados["cargos_fixos"]:
+    if not bot.banco_carregado or cargo.id not in bot.banco.dados.setdefault("cargos_fixos", []):
         await interaction.followup.send("ℹ️ Esse cargo não está na lista (ou o banco não carregou).")
         return
-    bot.banco.dados["cargos_fixos"].remove(cargo.id)
+    bot.banco.dados.setdefault("cargos_fixos", []).remove(cargo.id)
     await bot.banco.salvar(interaction.guild)
     await interaction.followup.send(f"✅ {cargo.mention} removido.")
 
