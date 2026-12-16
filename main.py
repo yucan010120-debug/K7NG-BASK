@@ -168,6 +168,8 @@ CANAIS_LOG = {
 # Dica: coloque aqui os IDs dos staffs de confiança (se um staff banir/expulsar vários de uma vez, o anti-nuke pode agir).
 WHITELIST_IDS = set()           # exemplo: {123456789012345678, 987654321098765432}
 BOTS_PERMITIDOS = set()         # ids de bots que podem entrar mesmo adicionados por quem não é de confiança
+CATEGORIAS_IGNORADAS = {1505595232836911195}  # ID da categoria 「 AUTOMOD 」
+CANAIS_IGNORADOS = set()        # opcional: IDs de canais soltos que o bot deve ignorar
 
 SAIR_DE_OUTROS_SERVIDORES = True   # bot privado: sai sozinho de qualquer servidor que não seja o K7NG
 STAFF_ISENTA_DO_AUTOMOD = True     # staff não leva punição de spam/link/palavrão
@@ -1023,6 +1025,14 @@ def eh_staff(membro):
     if CARGO_STAFF and membro.get_role(CARGO_STAFF):
         return True
     return any(membro.get_role(i) for i in CARGOS_STAFF_EXTRA)
+    
+    def canal_ignorado(canal):
+    if canal is None:
+        return False
+    if canal.id in CANAIS_IGNORADOS:
+        return True
+    cat_id = getattr(canal, "category_id", None)
+    return cat_id in CATEGORIAS_IGNORADAS
 
 def eh_novato(membro):
     entrou = getattr(membro, "joined_at", None)
@@ -4867,7 +4877,7 @@ async def log_comando_prefixo(ctx):
 # COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
 
 # 👇 COLE AQUI o ID do(s) cargo(s) da staff que pode usar esses comandos. Ex.: {1419480774964674660}
-CCARGOS_QUE_GERENCIAM = set([1419480774964674660])
+CARGOS_QUE_GERENCIAM = {1419480774964674660}
 
 def pode_gerenciar_cargos():
     async def checar(interaction: discord.Interaction):
