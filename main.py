@@ -148,7 +148,6 @@ cargofixo_grupo = app_commands.Group(
     name="cargofixo", description="Cargos que voltam quando a pessoa sai e entra", guild_only=True,
     default_permissions=discord.Permissions(manage_roles=True)
 )
-bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
 
 @cargofixo_grupo.command(name="adicionar", description="Adiciona um cargo à lista.")
 @exige_exec(manage_roles=True)
@@ -4696,4 +4695,5 @@ if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("❌ Variável de ambiente TOKEN não encontrada (coloque o token do bot nela).")
     Thread(target=run_server, daemon=True).start()
+bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
     bot.run(TOKEN)
