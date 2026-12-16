@@ -143,50 +143,6 @@ async def restaurar_cargos(membro):
         await enviar_log(guild, "membros", "♻️ Cargos devolvidos",
                          f"{membro.mention} recebeu de volta: " + ", ".join(c.mention for c in dar),
                          cor=COR_VERDE, usuario=membro)
-
-cargofixo_grupo = app_commands.Group(
-    name="cargofixo", description="Cargos que voltam quando a pessoa sai e entra", guild_only=True,
-    default_permissions=discord.Permissions(manage_roles=True)
-)
-
-@cargofixo_grupo.command(name="adicionar", description="Adiciona um cargo à lista.")
-@exige_exec(manage_roles=True)
-async def cargofixo_adicionar(interaction: discord.Interaction, cargo: discord.Role):
-    await interaction.response.defer(ephemeral=True)
-    if not bot.banco_carregado:
-        await interaction.followup.send("⏳ O banco ainda não carregou. Tente de novo.")
-        return
-    if not cargo_seguro(interaction.guild, cargo):
-        await interaction.followup.send("❌ Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa.")
-        return
-    lista = bot.banco.dados["cargos_fixos"]
-    if cargo.id in lista:
-        await interaction.followup.send("ℹ️ Esse cargo já está na lista.")
-        return
-    lista.append(cargo.id)
-    await bot.banco.salvar(interaction.guild)
-    await interaction.followup.send(f"✅ {cargo.mention} adicionado.")
-
-@cargofixo_grupo.command(name="listar", description="Mostra os cargos da lista.")
-@exige_exec(manage_roles=True)
-async def cargofixo_listar(interaction: discord.Interaction):
-    if not bot.banco_carregado:
-        await interaction.response.send_message("⏳ O banco ainda não carregou. Tente de novo.", ephemeral=True)
-        return
-    lista = bot.banco.dados["cargos_fixos"]
-    texto = "\n".join(f"• <@&{i}>" for i in lista) or "Nenhum cargo na lista."
-    await interaction.response.send_message(f"🔁 **Cargos fixos:**\n{texto}"[:1900], ephemeral=True)
-
-@cargofixo_grupo.command(name="remover", description="Tira um cargo da lista.")
-@exige_exec(manage_roles=True)
-async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Role):
-    await interaction.response.defer(ephemeral=True)
-    if not bot.banco_carregado or cargo.id not in bot.banco.dados["cargos_fixos"]:
-        await interaction.followup.send("ℹ️ Esse cargo não está na lista (ou o banco não carregou).")
-        return
-    bot.banco.dados["cargos_fixos"].remove(cargo.id)
-    await bot.banco.salvar(interaction.guild)
-    await interaction.followup.send(f"✅ {cargo.mention} removido.")
     
 # ---------- 📜 LOGS SEPARADOS (LOGS / TICKETS) ----------
 # Cada tipo de log vai para um canal diferente. Se você já tem o canal, coloque o ID no lugar do 0.
@@ -4686,6 +4642,61 @@ async def embed_slash(interaction: discord.Interaction, titulo: app_commands.Ran
         await interaction.response.send_message(f"❌ Não consegui enviar em {destino.mention}. Confira as permissões do bot.", ephemeral=True)
         return
     await interaction.response.send_message(f"✅ Embed enviado em {destino.mention}.", ephemeral=True)
+
+cargofixo_grupo = app_commands.Group(
+    name="cargofixo", description="Cargos que voltam quando a pessoa sai e entra", guild_only=True,
+    default_permissions=discord.Permissions(manage_roles=True)
+)
+
+@cargofixo_grupo.command(name="adicionar", description="Adiciona um cargo à lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_adicionar(interaction: discord.Interaction, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not bot.banco_carregado:
+        await interaction.followup.send("⏳ O banco ainda não carregou. Tente de novo.")
+        return
+    if not cargo_seguro(interaction.guild, cargo):
+        await interaction.followup.send("❌ Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa.")
+        return
+    lista = bot.banco.dados["cargos_fixos"]
+    if cargo.id in lista:
+        await interaction.followup.send("ℹ️ Esse cargo já está na lista.")
+        return
+    lista.append(cargo.id)
+    await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {cargo.mention} adicionado.")
+
+@cargofixo_grupo.command(name="listar", description="Mostra os cargos da lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_listar(interaction: discord.Interaction):
+    if not bot.banco_carregado:
+        await interaction.response.send_message("⏳ O banco ainda não carregou. Tente de novo.", ephemeral=True)
+        return
+    lista = bot.banco.dados["cargos_fixos"]
+    texto = "\n".join(f"• <@&{i}>" for i in lista) or "Nenhum cargo na lista."
+    await interaction.response.send_message(f"🔁 **Cargos fixos:**\n{texto}"[:1900], ephemeral=True)
+
+@cargofixo_grupo.command(name="remover", description="Tira um cargo da lista.")
+@exige_exec(manage_roles=True)
+async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not bot.banco_carregado or cargo.id not in bot.banco.dados["cargos_fixos"]:
+        await interaction.followup.send("ℹ️ Esse cargo não está na lista (ou o banco não carregou).")
+        return
+    bot.banco.dados["cargos_fixos"].remove(cargo.id)
+    await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {cargo.mention} removido.")
+
+# ===================== INÍCIO =====================
+if __name__ == "__main__":
+    if not GUILD_ID:
+        raise SystemExit("❌ Preencha o GUILD_ID (ID do servidor K7NG) no topo do arquivo antes de ligar o bot.")
+    TOKEN = os.getenv("TOKEN")
+    if not TOKEN:
+        raise SystemExit("❌ Variável de ambiente TOKEN não encontrada (coloque o token do bot nela).")
+    Thread(target=run_server, daemon=True).start()
+    bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
+    bot.run(TOKEN)
 
 # ===================== INÍCIO =====================
 if __name__ == "__main__":
