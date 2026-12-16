@@ -4687,7 +4687,7 @@ async def embed_slash(interaction: discord.Interaction, titulo: app_commands.Ran
         return
     await interaction.response.send_message(f"✅ Embed enviado em {destino.mention}.", ephemeral=True)
 
-# ==================== INÍCIO ====================
+# ===================== INÍCIO =====================
 if __name__ == "__main__":
     if not GUILD_ID:
         raise SystemExit("❌ Preencha o GUILD_ID (ID do servidor K7NG) no topo do arquivo antes de ligar o bot.")
@@ -4695,5 +4695,5 @@ if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("❌ Variável de ambiente TOKEN não encontrada (coloque o token do bot nela).")
     Thread(target=run_server, daemon=True).start()
-bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
+    bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
     bot.run(TOKEN)
