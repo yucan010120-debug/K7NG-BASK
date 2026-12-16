@@ -4862,6 +4862,163 @@ async def log_comando_prefixo(ctx):
     await enviar_log(ctx.guild, "geral", "⌨️ Comando usado",
                      f"👤 {ctx.author.mention} usou em {ctx.channel.mention}\n{bloco(ctx.message.content, 300)}",
                      usuario=ctx.author)
+    
+    # ==================== /temp cargo e /set cargo ====================
+# COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
+
+# 👇 COLE AQUI o ID do(s) cargo(s) da staff que pode usar esses comandos. Ex.: {1419480774964674660}
+CARGOS_QUE_GERENCIAM = set(1419480774964674660)
+
+def pode_gerenciar_cargos():
+    async def checar(interaction: discord.Interaction):
+        membro = interaction.user
+        if membro.id == interaction.guild.owner_id:   # o dono sempre pode
+            return True
+        return any(r.id in CARGOS_QUE_GERENCIAM for r in membro.roles)
+    return app_commands.check(checar)
+
+temp_grupo = app_commands.Group(name="temp", description="Cargos temporários", guild_only=True)
+set_grupo = app_commands.Group(name="set", description="Dar ou tirar cargos", guild_only=True)
+
+def cargos_temp():
+    return bot.banco.dados.setdefault("cargos_temp", {})   # "membro:cargo" -> quando acaba
+
+async def validar_cargo(interaction, membro, cargo):
+    """Responde com o erro e devolve False se o cargo não puder ser usado."""
+    guild, autor = interaction.guild, interaction.user
+    erro = None
+    if not bot.banco_carregado:
+        erro = "O bot ainda está carregando. Tente de novo em alguns segundos."
+    elif not cargo_seguro(guild, cargo):
+        erro = "Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa."
+    elif autor.id != guild.owner_id and cargo >= autor.top_role:
+        erro = "Você só pode mexer em cargos abaixo do seu cargo mais alto."
+    elif autor.id != guild.owner_id and cargo.id in CARGOS_QUE_GERENCIAM:
+        erro = "Só o dono pode dar ou tirar o cargo que libera esses comandos."
+    if erro:
+        await interaction.followup.send(f"❌ {erro}")
+    return erro is None
+
+async def registrar_uso(interaction, titulo, texto):
+    await enviar_log(interaction.guild, "membros", titulo,
+                     f"{texto}\n👮 **Por:** {interaction.user.mention}", usuario=interaction.user)
+
+@temp_grupo.command(name="cargo", description="Dá um cargo por um tempo determinado.")
+@app_commands.describe(membro="Quem recebe", cargo="Qual cargo", tempo="Ex.: 30m, 12h, 7d, 4w, 1d12h")
+@pode_gerenciar_cargos()
+async def temp_cargo(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role, tempo: str):
+    await interaction.response.defer(ephemeral=True)
+    segundos = parse_duracao(tempo)
+    if segundos is None or not 60 <= segundos <= 365 * 86400:
+        await interaction.followup.send("❌ Tempo inválido. Use `30m`, `12h`, `7d`... (de 1 minuto a 365 dias).")
+        return
+    if not await validar_cargo(interaction, membro, cargo):
+        return
+    chave = f"{membro.id}:{cargo.id}"
+    if cargo in membro.roles and chave not in cargos_temp():
+        await interaction.followup.send("❌ Essa pessoa já tem o cargo de forma permanente. Tire com `/set remover` antes.")
+        return
+    if cargo.id in bot.banco.dados.get("cargos_fixos", []):
+        await interaction.followup.send("❌ Esse cargo está no `/cargofixo`, então não pode ser temporário.")
+        return
+    try:
+        await membro.add_roles(cargo, reason=f"Cargo temporário por {interaction.user.name}")
+    except discord.HTTPException:
+        await interaction.followup.send("❌ Não consegui dar o cargo.")
+        return
+    fim = int(time.time()) + segundos
+    cargos_temp()[chave] = fim   # se já existia, o tempo é substituído
+    await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {membro.mention} recebeu {cargo.mention}. Acaba <t:{fim}:R> (<t:{fim}:f>).")
+    await registrar_uso(interaction, "⏳ Cargo temporário", f"{membro.mention} recebeu {cargo.mention} até <t:{fim}:f>.")
+
+@temp_grupo.command(name="listar", description="Mostra os cargos temporários ativos.")
+@pode_gerenciar_cargos()
+async def temp_listar(interaction: discord.Interaction):
+    linhas = []
+    for chave, fim in sorted(cargos_temp().items(), key=lambda x: x[1])[:25]:
+        uid, cid = chave.split(":")
+        linhas.append(f"• <@{uid}> — <@&{cid}> — acaba <t:{fim}:R>")
+    await interaction.response.send_message("\n".join(linhas) or "Nenhum cargo temporário.", ephemeral=True)
+
+@set_grupo.command(name="cargo", description="Dá um cargo permanente a alguém.")
+@pode_gerenciar_cargos()
+async def set_cargo(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not await validar_cargo(interaction, membro, cargo):
+        return
+    try:
+        await membro.add_roles(cargo, reason=f"/set cargo por {interaction.user.name}")
+    except discord.HTTPException:
+        await interaction.followup.send("❌ Não consegui dar o cargo.")
+        return
+    if cargos_temp().pop(f"{membro.id}:{cargo.id}", None):   # virou permanente
+        await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {membro.mention} recebeu {cargo.mention}.")
+    await registrar_uso(interaction, "🏷️ Cargo setado", f"{membro.mention} recebeu {cargo.mention}.")
+
+@set_grupo.command(name="remover", description="Tira um cargo de alguém (permanente ou temporário).")
+@pode_gerenciar_cargos()
+async def set_remover(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role):
+    await interaction.response.defer(ephemeral=True)
+    if not await validar_cargo(interaction, membro, cargo):
+        return
+    try:
+        await membro.remove_roles(cargo, reason=f"/set remover por {interaction.user.name}")
+    except discord.HTTPException:
+        await interaction.followup.send("❌ Não consegui tirar o cargo.")
+        return
+    if cargos_temp().pop(f"{membro.id}:{cargo.id}", None):
+        await bot.banco.salvar(interaction.guild)
+    await interaction.followup.send(f"✅ {cargo.mention} removido de {membro.mention}.")
+    await registrar_uso(interaction, "➖ Cargo removido", f"{membro.mention} perdeu {cargo.mention}.")
+
+bot.tree.add_command(temp_grupo, guild=GUILD_OBJ)
+bot.tree.add_command(set_grupo, guild=GUILD_OBJ)
+
+@tasks.loop(seconds=30)
+async def vencer_cargos_temp():
+    """Tira os cargos vencidos (funciona mesmo depois de reiniciar o bot)."""
+    guild = bot.get_guild(GUILD_ID)
+    if not bot.banco_carregado or guild is None:
+        return
+    try:
+        for chave, fim in list(cargos_temp().items()):
+            if fim > time.time():
+                continue
+            uid, cid = map(int, chave.split(":"))
+            membro, cargo = guild.get_member(uid), guild.get_role(cid)
+            if membro and cargo and cargo in membro.roles:
+                try:
+                    await membro.remove_roles(cargo, reason="Cargo temporário venceu")
+                except discord.HTTPException as e:
+                    print(f"[Aviso] Não consegui tirar o cargo temporário de {membro}: {e}")
+                    continue   # tenta de novo daqui a 30s
+                await enviar_log(guild, "membros", "⌛ Cargo temporário venceu",
+                                 f"{membro.mention} perdeu {cargo.mention}.", usuario=membro)
+            cargos_temp().pop(chave, None)
+            bot.banco.sujo = True
+    except Exception as e:
+        print(f"[Aviso] Erro nos cargos temporários: {e!r}")
+
+@bot.listen("on_ready")
+async def iniciar_cargos_temp():
+    if not vencer_cargos_temp.is_running():
+        vencer_cargos_temp.start()
+
+@bot.listen("on_member_join")
+async def devolver_cargo_temp(membro):
+    """Saiu e voltou antes de vencer: recebe o cargo temporário de novo."""
+    if membro.guild.id != GUILD_ID or not bot.banco_carregado:
+        return
+    for chave, fim in list(cargos_temp().items()):
+        uid, cid = map(int, chave.split(":"))
+        cargo = membro.guild.get_role(cid)
+        if uid == membro.id and fim > time.time() and cargo and cargo_seguro(membro.guild, cargo):
+            try:
+                await membro.add_roles(cargo, reason="Cargo temporário ainda ativo")
+            except discord.HTTPException:
+                pass
 
 # ===================== INÍCIO =====================
 if __name__ == "__main__":
