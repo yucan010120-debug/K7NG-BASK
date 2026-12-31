@@ -1,7 +1,6 @@
 import os
 import re
 import json
-import html
 import time
 import random
 import asyncio
@@ -12,6 +11,7 @@ import warnings
 from collections import defaultdict, deque
 from io import BytesIO
 from threading import Thread
+from types import SimpleNamespace
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -38,17 +38,17 @@ logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
 @app.route("/")
 def home():
-    return "K7NG Security online e operando com perfeição!"
+    return "KNIGHT STORE Security online e operando com perfeição!"
 
 def run_server():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
 # ======================================================================
-# 1) CONFIGURAÇÃO DO K7NG  (é só aqui que você mexe)
+# 1) CONFIGURAÇÃO DO KNIGHT STORE  (é só aqui que você mexe)
 # ======================================================================
-GUILD_ID = 1372306050018971849  # ID do servidor K7NG
-NOME_SERVIDOR = "K7NG"
+GUILD_ID = 1372306050018971849  # ⚠️ Troque pelo ID do servidor KNIGHT STORE se for outro
+NOME_SERVIDOR = "KNIGHT STORE"
 COR = 0x950606
 COR_VERDE = 0x2ECC71
 COR_AMARELA = 0xF1C40F
@@ -56,178 +56,106 @@ COR_AMARELA = 0xF1C40F
 # ======================================================================
 # 📌 2) IDs DOS SEUS CANAIS, CATEGORIAS E CARGOS  (cole os IDs aqui!)
 # ======================================================================
-# Como pegar um ID: Discord > Configurações > Avançado > ligue o "Modo desenvolvedor".
-# Depois clique com o botão direito no canal / categoria / cargo > "Copiar ID".
 # 0 = o bot tenta achar sozinho pelo nome (aceita nome decorado, tipo 💬〢geral). Se não achar, ignora aquele item.
 
 # ---------- 📢 Canais que aparecem nas mensagens do bot ----------
 CANAL_BOAS_VINDAS = 1467561655771861250        # onde sai a mensagem de boas-vindas
-CANAL_SAIDAS = 0             # onde sai o aviso de quem saiu
+CANAL_SAIDAS = 0                               # onde sai o aviso de quem saiu
 CANAL_GERAL = 1372306050820083857              # vira o {geral} na mensagem de boas-vindas
 CANAL_REGRAS = 1372306050627403779             # vira o {regras}
 CANAL_VIDEOS = 1372306052363849843             # vira o {videos}
-CANAL_TICKETS = 1529658109654470676            # vira o {tickets}: canal onde fica o painel para abrir ticket
 CANAL_BOOSTER = 1536059940676960266            # vira o {booster}: canal do painel "Seja Booster" e dos agradecimentos de impulso
-CANAL_SUGESTOES = 0          # canal das sugestões (/sugestao)
+CANAL_SUGESTOES = 0                            # canal das sugestões (/sugestao)
 CANAL_SORTEIOS = 1375133597027012658           # canal padrão dos sorteios (0 = o canal onde você usar /sorteio criar)
-
-# ---------- 🎫 Área de tickets ----------
-CATEGORIA_TICKETS = 1500672099226746890        # "ÁREA DE TICKET ABERTO": categoria onde os tickets nascem. Cada setor pode ter a sua (veja TICKET_SETORES).
-                             # 0 = o bot acha/cria uma categoria chamada "TICKETS"
 
 # ---------- 📜 Canais de punição ----------
 CANAL_BAN = 1555001131892211773     # ban, unban, kick + alertas de segurança (raid, nuke, bot barrado, lockdown...)
 CANAL_MUTE = 1566956599141204228    # mute, unmute e warn
 
 # ---------- 🏷️ Cargos ----------
-CARGO_STAFF = 1419480774964674660                 # cargo da staff. 0 = só conta como staff quem tem permissão de moderação
-CARGOS_STAFF_EXTRA = []         # outros cargos de staff. Ex.: [123, 456]
-CARGO_VERIFICADO = 0            # cargo dado no botão "Verificar". 0 = verificação desligada
-CARGO_AUTOMATICO = 0            # cargo dado a todo membro que entra (0 = nenhum)
-CARGO_AUTOMATICO_BOT = 0        # cargo dado a todo bot que entra (0 = nenhum)
-CARGO_BOOSTER = 0               # cargo Booster (aparece no painel). 0 = o bot usa o cargo "Server Booster" do próprio Discord
-CARGO_BOOSTER_RESGATE = 0       # cargo entregue no botão "Resgatar cargo" do painel Booster (0 = o botão abre um ticket em vez disso)
-CARGOS_TRAVAR = []              # cargos de membro que o /lockdown também trava (além do @everyone). Ex.: [123, 456]
+CARGO_STAFF = 1419480774964674660   # cargo da staff. 0 = só conta como staff quem tem permissão de moderação
+CARGOS_STAFF_EXTRA = []             # outros cargos de staff. Ex.: [123, 456]
+CARGO_VERIFICADO = 0                # cargo dado no botão "Verificar". 0 = verificação desligada
+CARGO_AUTOMATICO = 0                # cargo dado a todo membro que entra (0 = nenhum)
+CARGO_AUTOMATICO_BOT = 0            # cargo dado a todo bot que entra (0 = nenhum)
+CARGO_BOOSTER = 0                   # cargo Booster (aparece no painel). 0 = usa "Server Booster" do próprio Discord
+CARGO_BOOSTER_RESGATE = 0           # cargo entregue no botão "Resgatar cargo" do painel Booster
+CARGOS_TRAVAR = []                  # cargos de membro que o /lockdown também trava (além do @everyone)
+CARGOS_SALVOS_VALIDADE_DIAS = 30    # por quantos dias os cargos fixos ficam guardados se a pessoa sair
 
-# ==================== CARGOS FIXOS ====================
-def guardar_cargos_do_membro(membro):
-    """Quando alguém SAI: guarda só os cargos que estão na lista."""
-    if membro.bot or not bot.banco_carregado:
-        return
-    salvos = bot.banco.dados["cargos_salvos"]
-    limite = time.time() - CARGOS_SALVOS_VALIDADE_DIAS * 86400
-    for uid in [u for u, d in salvos.items() if d.get("quando", 0) < limite]:
-        del salvos[uid]
-        bot.banco.sujo = True
-
-    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
-    antigos = salvos.get(str(membro.id), {}).get("cargos", [])   # o que ainda não foi devolvido
-    atuais = [c.id for c in membro.roles]
-    ids = [i for i in set(antigos + atuais) if i in fixos]
-    if ids:
-        salvos[str(membro.id)] = {"cargos": ids, "quando": int(time.time())}
-        bot.banco.sujo = True
-
-async def restaurar_cargos(membro):
-    """Quando alguém ENTRA: devolve os cargos guardados."""
-    if membro.bot or not bot.banco_carregado:
-        return
-    salvos = bot.banco.dados["cargos_salvos"]
-    registro = salvos.get(str(membro.id))
-    if not registro:
-        return
-    if time.time() - registro.get("quando", 0) > CARGOS_SALVOS_VALIDADE_DIAS * 86400:
-        del salvos[str(membro.id)]
-        bot.banco.sujo = True
-        return
-
-    guild = membro.guild
-    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
-    desejados = [c for c in (guild.get_role(i) for i in registro["cargos"] if i in fixos) if c]
-    dar = [c for c in desejados if cargo_seguro(guild, c)]
-    if dar:
-        try:
-            await membro.add_roles(*dar, reason="Cargo fixo: a pessoa voltou ao servidor")
-        except discord.HTTPException as e:
-            print(f"[Aviso] Não consegui devolver os cargos a {membro}: {e}")
-            return
-
-    faltou = [c.id for c in desejados if c not in dar]
-    if faltou:
-        registro["cargos"] = faltou
-        print(f"[Aviso] Há cargos que não posso devolver a {membro}. Confira a posição do cargo do bot.")
-    else:
-        del salvos[str(membro.id)]
-    bot.banco.sujo = True
-    if dar:
-        await enviar_log(guild, "membros", "♻️ Cargos devolvidos",
-                         f"{membro.mention} recebeu de volta: " + ", ".join(c.mention for c in dar),
-                         cor=COR_VERDE, usuario=membro)
-    
-# ---------- 📜 LOGS SEPARADOS (LOGS / TICKETS) ----------
-# Cada tipo de log vai para um canal diferente. Se você já tem o canal, coloque o ID no lugar do 0.
-# Com 0, o bot procura um canal com aquele nome (aceita nome decorado tipo 〖📄〗「logs-geral」) e, se não achar, CRIA um privado.
-# Para criar tudo de uma vez, use o comando /setup.
+# ---------- 📜 LOGS SEPARADOS ----------
 LOGS_AUTO_CRIAR = True
 # tipo: (ID do canal, nome do canal, categoria, descrição)
 CANAIS_LOG = {
-    "ban":             (CANAL_BAN,  "logs-ban",        "LOGS",    "Ban, unban, kick e alertas de segurança (raid, nuke, bot barrado, lockdown...)."),
-    "mute":            (CANAL_MUTE, "logs-mute",       "LOGS",    "Mute, unmute e warn."),
-    "geral":           (1492280267526897734,          "logs-geral",      "LOGS",    "Entradas, saídas, convites, comandos da staff e eventos gerais."),
-    "mensagens":       (1492280267526897734,          "logs-mensagem",   "LOGS",    "Mensagens apagadas, editadas e limpezas em massa."),
-    "membros":         (1492280267526897734,          "logs-membros",    "LOGS",    "Apelidos, cargos, nome e avatar dos membros."),
-    "voz":             (1492280267526897734,          "logs-voz",        "LOGS",    "Entradas, saídas e trocas nos canais de voz."),
-    "servidor":        (1573516963999785020,          "logs-servidor",   "LOGS",    "Canais, cargos, emojis, webhooks e configurações do servidor."),
-    "ticket":          (1475144659058688151,          "logs-ticket",     "TICKETS", "Tickets abertos e fechados (com transcrição)."),
+    "ban":       (CANAL_BAN,           "logs-ban",      "LOGS", "Ban, unban, kick e alertas de segurança (raid, nuke, bot barrado, lockdown...)."),
+    "mute":      (CANAL_MUTE,          "logs-mute",     "LOGS", "Mute, unmute e warn."),
+    "geral":     (1492280267526897734, "logs-geral",    "LOGS", "Entradas, saídas, convites, comandos da staff e eventos gerais."),
+    "mensagens": (1492280267526897734, "logs-mensagem", "LOGS", "Mensagens apagadas, editadas e limpezas em massa."),
+    "membros":   (1492280267526897734, "logs-membros",  "LOGS", "Apelidos, cargos, nome e avatar dos membros."),
+    "voz":       (1492280267526897734, "logs-voz",      "LOGS", "Entradas, saídas e trocas nos canais de voz."),
+    "servidor":  (1573516963999785020, "logs-servidor", "LOGS", "Canais, cargos, emojis, webhooks e configurações do servidor."),
 }
 
 # ======================================================================
 # 3) OUTROS AJUSTES (opcional)
 # ======================================================================
-# Pessoas de confiança total (além do dono do servidor): o anti-nuke nunca pune essas contas.
-# Dica: coloque aqui os IDs dos staffs de confiança (se um staff banir/expulsar vários de uma vez, o anti-nuke pode agir).
-WHITELIST_IDS = set()           # exemplo: {123456789012345678, 987654321098765432}
-BOTS_PERMITIDOS = set()         # ids de bots que podem entrar mesmo adicionados por quem não é de confiança
+WHITELIST_IDS = set()
+BOTS_PERMITIDOS = set()
 CATEGORIAS_IGNORADAS = {1505595232836911195}  # ID da categoria 「 AUTOMOD 」
-CANAIS_IGNORADOS = set()        # opcional: IDs de canais soltos que o bot deve ignorar
+CANAIS_IGNORADOS = set()
 
-SAIR_DE_OUTROS_SERVIDORES = True   # bot privado: sai sozinho de qualquer servidor que não seja o K7NG
-STAFF_ISENTA_DO_AUTOMOD = True     # staff não leva punição de spam/link/palavrão
-STAFF_ISENTA_DE_TUDO = True        # staff também NÃO é punida por golpe nem por imagem bloqueada (no golpe, só apago a mensagem e aviso no console)
+SAIR_DE_OUTROS_SERVIDORES = True
+STAFF_ISENTA_DO_AUTOMOD = True
+STAFF_ISENTA_DE_TUDO = True
 
-# Canais privados do bot (só o bot escreve). O bot cria sozinho se não existirem.
-NOME_CANAL_REGISTRO = "imagens-bloqueadas"   # guarda a lista do /bloquear_imagem
-NOME_CANAL_WARNS = "warns-registro"          # guarda os warns
-NOME_CANAL_DADOS = "bot-dados"               # guarda o banco de dados (XP, sorteios, AFK) num arquivo anexado
-NOME_ARQUIVO_DADOS = "dados_k7ng.json"
-ARQUIVO_LOCAL = "dados_k7ng.json"            # cópia de reserva no disco da hospedagem (se ela deixar gravar)
+NOME_CANAL_REGISTRO = "imagens-bloqueadas"
+NOME_CANAL_WARNS = "warns-registro"
+NOME_CANAL_DADOS = "bot-dados"
+NOME_ARQUIVO_DADOS = "dados_knight_store.json"
+ARQUIVO_LOCAL = "dados_knight_store.json"
 TOPICO_REGISTRO = "Lista de imagens bloqueadas do bot. NÃO apague as mensagens daqui (para desbloquear use /desbloquear_imagem)."
 TOPICO_WARNS = "Registro de warns do bot. NÃO apague as mensagens daqui (para remover use /limpar_warns)."
 TOPICO_DADOS = "Banco de dados do bot (XP, sorteios, AFK, cargos salvos). NÃO apague a mensagem com o arquivo daqui."
-TOPICO_TICKET = "K7NG-ticket:"
 
 # ==================== AJUSTES DO ANTI-RAID ====================
-RAID_ENTRADAS = 6               # quantas entradas...
-RAID_JANELA_SEG = 10            # ...em quantos segundos ligam o modo raid
-RAID_DURACAO_MIN = 10           # quanto tempo o modo raid fica ligado (use /raid desligar para encerrar antes)
-RAID_ACAO = "kick"              # o que fazer com quem entra durante a raid: "kick" (expulsa) ou "ban" (bane)
-IDADE_MINIMA_CONTA_DIAS = 0     # expulsa contas criadas há menos de X dias (0 = desligado)
+RAID_ENTRADAS = 6
+RAID_JANELA_SEG = 10
+RAID_DURACAO_MIN = 10
+RAID_ACAO = "kick"              # "kick" ou "ban"
+IDADE_MINIMA_CONTA_DIAS = 0     # 0 = desligado
 
 # ==================== AJUSTES DO ANTI-SPAM / AUTOMOD ====================
-SPAM_MENSAGENS = 6              # X mensagens...
-SPAM_JANELA_SEG = 5             # ...em Y segundos = flood
-SPAM_DUPLICADAS = 4             # mesma mensagem X vezes...
-SPAM_DUP_JANELA_SEG = 20        # ...em Y segundos
-SPAM_CANAIS = 3                 # mesma mensagem em X canais diferentes (nessa mesma janela)
+SPAM_MENSAGENS = 6
+SPAM_JANELA_SEG = 5
+SPAM_DUPLICADAS = 4
+SPAM_DUP_JANELA_SEG = 20
+SPAM_CANAIS = 3
 SPAM_JANELA_MAX = max(SPAM_JANELA_SEG, SPAM_DUP_JANELA_SEG) + 5
-MUTE_SPAM_MIN = 240             # 🔇 quem faz SPAM (flood / repetida / vários canais) leva mute de 240 min = 4 HORAS direto
-MAX_MENCOES = 5                 # menções (pessoas + cargos) numa mensagem só
+MUTE_SPAM_MIN = 240             # 4 horas
+MAX_MENCOES = 5
 MAX_EMOJIS = 15
 MAX_LINHAS = 15
-MAX_CAPS_PCT = 0.75             # % de letras MAIÚSCULAS (só vale a partir de MIN_LETRAS_CAPS letras)
+MAX_CAPS_PCT = 0.75
 MIN_LETRAS_CAPS = 20
-NOVATO_SEM_LINKS_MIN = 10       # quem entrou há menos de X minutos não pode mandar links (0 = desligado)
-DOMINIOS_PERMITIDOS = (         # links liberados até para novatos
+NOVATO_SEM_LINKS_MIN = 10
+DOMINIOS_PERMITIDOS = (
     "discord.com", "discordapp.com", "discordapp.net", "tenor.com", "giphy.com",
     "imgur.com", "youtube.com", "youtu.be", "twitch.tv",
 )
-CONVITES_PERMITIDOS = set()     # códigos de convite liberados. Ex.: {"k7ng"}  (staff já é isenta)
-NICK_PADRAO = "Nick Moderado"   # apelido que o bot coloca em quem entra/troca para um nome impróprio
+CONVITES_PERMITIDOS = set()
+NICK_PADRAO = "Nick Moderado"
 
-# Cada infração soma pontos. Os pontos valem por JANELA_REINCIDENCIA_MIN minutos.
 PONTOS = {
     "convite": 5, "mencoes": 5, "multicanal": 5,
     "flood": 3, "repetida": 3,
     "palavrao": 1, "link_novato": 1, "formatacao": 1,
 }
 JANELA_REINCIDENCIA_MIN = 30
-# (pontos acumulados, minutos de mute). 1-2 pontos = só aviso no canal. (Spam ignora isso e leva MUTE_SPAM_MIN.)
 ESCADA_PONTOS = sorted([(3, 10), (5, 60), (8, 1440)], reverse=True)
-AVISAR_NO_CANAL = True          # manda um aviso rápido (some em 10s) quando alguém é advertido/silenciado
+AVISAR_NO_CANAL = True
 
 # ==================== AJUSTES DO ANTI-NUKE ====================
-NUKE_ACAO = "ban"               # "ban", "kick" ou "remover_cargos" (para quem estourar o limite)
-# chave da ação do Registro de Auditoria: (nome, quantidade, em quantos segundos)
+NUKE_ACAO = "ban"
 NUKE_REGRAS = {
     "channel_delete": ("exclusões de canais", 3, 30),
     "channel_create": ("criações de canais", 6, 30),
@@ -241,98 +169,23 @@ NUKE_REGRAS = {
     "member_prune": ("limpezas (prune) de membros", 1, 60),
     "perm_perigosa": ("permissões perigosas concedidas", 3, 60),
 }
-PROTEGER_CARGOS_PERIGOSOS = True        # desfaz permissões perigosas dadas por quem não é de confiança
-BLOQUEAR_BOTS_NAO_AUTORIZADOS = True    # expulsa bots adicionados por quem não é de confiança
+PROTEGER_CARGOS_PERIGOSOS = True
+BLOQUEAR_BOTS_NAO_AUTORIZADOS = True
 PERMS_PERIGOSAS = (
     "administrator", "manage_guild", "manage_roles", "manage_channels",
     "manage_webhooks", "ban_members", "kick_members",
 )
 
 # ==================== AJUSTES DOS WARNS ====================
-WARN_VALIDADE_DIAS = 30         # warn mais velho que isso não conta mais para o escalonamento
-# quando a pessoa chega em X warns: (ação, minutos)  — ação: "mute", "kick" ou "ban"
+WARN_VALIDADE_DIAS = 30
 WARN_ESCADA = {3: ("mute", 60), 5: ("mute", 1440), 7: ("ban", 0)}
 
 # ======================================================================
-# 🎫 4) TICKETS (painel estilo Ticket King / BobsBot)
-# ======================================================================
-TICKET_ESTILO_PADRAO = "botoes"     # "botoes" = botões (print do Ticket King) | "menu" = menu de seleção (print do BobsBot)
-                                    # (no /painel_tickets você escolhe o estilo na hora)
-TICKET_PAINEL_AUTOR = "Ajuda & Suporte"
-TICKET_PAINEL_TITULO = "Tickets Tropa do K7NG"
-TICKET_PAINEL_TEXTO = """Denúncias, ajuda técnica e revisão de punições.
-
-Sorteios:
-↳ Resgate premios dos sorteios.
-
-Dúvidas:
-↳ Tire dúvidas sobre a comunidade ou regras do servidor.
-
-Patrocionio:
-↳ Patrocine alguma fruta ou skin para sorteios.
-
-Lembre-se: Nossa equipe está pronta para investigar e resolver qualquer situação de forma rápida e justa. Sua privacidade será respeitada durante todo o processo!"""
-TICKET_PAINEL_RODAPE = "Atendimento Oficial K7NG"
-IMAGEM_PAINEL_TICKETS = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746862723792976/file_00000000b6f8820e89cda7b25d5a77a4.png?ex=6b23df62&is=6b228de2&hm=c7eb9beb4644e9b3e65fbe3bfa46a03d7a77d757932ffda8c9b601b35f81bdbe&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo do texto do painel (cole o link da imagem)
-MINIATURA_PAINEL_TICKETS = ""       # 🖼️ imagem pequena no canto do painel (opcional)
-IMAGEM_TICKET_ABERTO = ""           # 🖼️ imagem dentro do ticket, na mensagem de abertura (opcional)
-TICKET_MENU_PLACEHOLDER = "Selecione o setor do suporte..."
-TICKET_MENU_AVISO = ("**Lembre-se:** nossa equipe está pronta para investigar e resolver qualquer situação "
-                     "de forma rápida e justa. Sua privacidade será respeitada durante todo o processo!")
-TICKET_PEDIR_MOTIVO = True          # abre uma janelinha pedindo o motivo antes de criar o ticket
-TICKET_MAX_POR_USUARIO = 1          # quantos tickets abertos cada pessoa pode ter
-TICKET_TRANSCRICAO_MAX = 2000       # máximo de mensagens salvas na transcrição
-# Mensagem de abertura padrão (cada setor pode ter a sua em "mensagem"). Variável: {mention}
-TICKET_MENSAGEM_PADRAO = ("Olá {mention}, seu ticket foi aberto com sucesso!\n\n"
-                          "A equipe já foi avisada e vai te atender em breve. "
-                          "Enquanto isso, explique tudo com detalhes e envie provas (prints/vídeos) se tiver.")
-# Cada setor vira um botão (ou uma opção do menu). Pode apagar, renomear ou adicionar blocos.
-#   chave     = nome interno (sem espaço/acento/dois-pontos, NÃO repita)
-#   nome      = texto do botão   |   emoji = emoji do botão   |   desc = descrição (aparece no estilo "menu")
-#   pergunta  = dica dentro da janelinha que pede o motivo
-#   categoria = ID da categoria ("área de ticket aberto") onde ESSE tipo de ticket nasce (0 = usa CATEGORIA_TICKETS)
-#   cargo     = ID do cargo que atende ESSE setor (0 = só a staff geral)
-#   canal_log = ID do canal onde a transcrição desse setor vai (0 = #logs-ticket)
-#   mensagem  = mensagem de abertura só desse setor (vazio = TICKET_MENSAGEM_PADRAO)
-#   no_painel = False esconde o setor do painel de tickets (ele abre por outro botão, como o do Booster)
-TICKET_SETORES = [
-    {"chave": "denuncias", "nome": "Ticket Denúncias", "emoji": "📢",
-     "desc": "Denunciar um membro ou situação (leve as provas).",
-     "pergunta": "Quem você quer denunciar e o que aconteceu?",
-     "categoria": 0, "cargo": 0, "canal_log": 0, "mensagem": "", "no_painel": True},
-    {"chave": "duvidas", "nome": "Dúvidas sobre o Servidor", "emoji": "⁉️",
-     "desc": "Tire dúvidas sobre o servidor ou as regras.",
-     "pergunta": "Qual é a sua dúvida?",
-     "categoria": 0, "cargo": 0, "canal_log": 0, "mensagem": "", "no_painel": True},
-    {"chave": "sorteios", "nome": "Resgatar Sorteios", "emoji": "🍎",
-     "desc": "Ganhou um sorteio? Abra aqui para resgatar o prêmio.",
-     "pergunta": "Qual sorteio você ganhou e qual era o prêmio?",
-     "categoria": 0, "cargo": 0, "canal_log": 0, "mensagem": "", "no_painel": True},
-    {"chave": "patrocinios", "nome": "Patrocínios", "emoji": "💸",
-     "desc": "Parcerias e patrocínios com o servidor.",
-     "pergunta": "Fale sobre a sua proposta de parceria/patrocínio.",
-     "categoria": 0, "cargo": 0, "canal_log": 0, "mensagem": "", "no_painel": True},
-    # Setor do painel Booster: NÃO aparece no painel de tickets, abre pelo botão do /painel_booster
-    {"chave": "booster", "nome": "Cargo Booster", "emoji": "💎",
-     "desc": "Benefícios de booster (cargo personalizado e mais).",
-     "pergunta": "Qual nome e cor você quer no seu cargo personalizado?",
-     "categoria": 0, "cargo": 0, "canal_log": 0,
-     "mensagem": ("Olá {mention}, obrigado por impulsionar o servidor! 💎\n\n"
-                  "Nossa equipe vai criar o seu **cargo personalizado** e te dizer como adicionar até 5 amigos nele."),
-     "no_painel": False},
-    # Exemplo de setor extra (tire o # das linhas para ativar):
-    # {"chave": "exposed", "nome": "Exposed", "emoji": "🕵️",
-    #  "desc": "Falar sobre algum membro que está expondo outro membro.",
-    #  "pergunta": "Conte o que está acontecendo e anexe as provas depois.",
-    #  "categoria": 0, "cargo": 0, "canal_log": 0, "mensagem": "", "no_painel": True},
-]
-
-# ======================================================================
-# 💎 5) PAINEL BOOSTER (estilo Sapphire) — /painel_booster
+# 💎 4) PAINEL BOOSTER (estilo Sapphire) — /painel_booster
 # ======================================================================
 BOOSTER_TITULO = "✦  SEJA BOOSTER !"
-BOOSTER_SUBTITULO = "★ Vantagens de ser um {cargo_booster}:"       # {cargo_booster} vira a menção do cargo
-BOOSTER_VANTAGENS = [                                              # uma vantagem por linha (apague/edite à vontade)
+BOOSTER_SUBTITULO = "★ Vantagens de ser um {cargo_booster}:"
+BOOSTER_VANTAGENS = [
     "Sorteios em Dobro: Suas chances de ganhar são multiplicadas por 3x.",
     "Acesso VIP: Canais de texto e calls privadas totalmente exclusivas.",
     "Servidores Privados: Entrada garantida em nossos servidores de jogos.",
@@ -341,67 +194,54 @@ BOOSTER_VANTAGENS = [                                              # uma vantage
     "Um cargo personalizado SEU que você pode adicionar em até 5 membros.",
     "Permissões Extras: Mais liberdade nos chats (emojis, figurinhas e links).",
 ]
-BOOSTER_COR = 0xE91EC8              # cor da barra do painel (rosa/magenta)
-IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746861578625065/file_000000008888820ead7fb031dd9c85ed.png?ex=6b23df61&is=6b228de1&hm=754f5670199a1368f157400df9104bf482bd53ad892663a2f315e01759a44da6&"          # 🖼️ ESPAÇO PARA IMAGEM: banner grande embaixo das vantagens (cole o link da imagem)
-MINIATURA_PAINEL_BOOSTER = ""       # 🖼️ imagem pequena no canto do painel (opcional)
-SORTEIO_PESO_BOOSTER = 3            # nos sorteios, booster tem X vezes mais chance (1 = igual aos outros). Combine com o texto acima!
-    
+BOOSTER_COR = 0xE91EC8
+IMAGEM_PAINEL_BOOSTER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746861578625065/file_000000008888820ead7fb031dd9c85ed.png?ex=6b23df61&is=6b228de1&hm=754f5670199a1368f157400df9104bf482bd53ad892663a2f315e01759a44da6&"
+MINIATURA_PAINEL_BOOSTER = ""
+SORTEIO_PESO_BOOSTER = 3
+
 # ======================================================================
-# 👋 6) BOAS-VINDAS / DESPEDIDA (estilo Loritta)
+# 👋 5) BOAS-VINDAS / DESPEDIDA (estilo Loritta)
 # ======================================================================
 BOAS_VINDAS_ATIVADO = True
-BOAS_VINDAS_MARCAR = True       # True = marca o membro fora do embed (ele recebe a notificação), igual a Loritta
+BOAS_VINDAS_MARCAR = True
 BOAS_VINDAS_CONTEUDO = "👋 {mention}"
-BOAS_VINDAS_TITULO = "Bem-vindo(a) à tropa do {servidor}! 🔥"
-# Cada linha abaixo é um pedaço separado da mensagem (apague uma, troque o texto, ou deixe "" para pular).
-# Variáveis: {mention} {nome} {usuario} {servidor} {membros} {id} {conta_criada} {convidado_por}
-# Canais (usam os IDs lá de cima): {geral} {regras} {videos} {tickets} {booster}
+BOAS_VINDAS_TITULO = "Bem-vindo(a) à {servidor}! 🔥"
 BOAS_VINDAS_LINHAS = [
-    "E aí, {mention}! Seja muito bem-vindo(a) ao **{servidor}**! 🎉",
+    "E aí, {mention}! Seja muito bem-vindo(a) à **{servidor}**! 🎉",
     "💬 Pode chegar chegando e trocar uma ideia no {geral}.",
     "📕 Antes de tudo, dá uma lida nas {regras} pra manter a convivência tranquila pra todo mundo. 😉",
     "🎥 Fica ligado(a): os vídeos novos são avisados no {videos}!",
-    "🎫 Precisando de ajuda? Abre um ticket em {tickets}.",
     "💎 Quer vantagens exclusivas? Vire booster e confira em {booster}!",
     "Aproveita e se diverte! Você é o membro nº **{membros}**. 🚀",
 ]
-BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746862090199161/file_000000003eb4820e93361eed2134e878.png?ex=6b23df61&is=6b228de1&hm=c8b8bbada00aa80c15460e814d468696abe21b050b43437651ec090fe7649e2a&"         # 🖼️ ESPAÇO PARA IMAGEM: link de um banner fixo. Se vazio e BOAS_VINDAS_CARTAO=True, o bot desenha um cartão com a foto do membro
+BOAS_VINDAS_BANNER = "https://cdn.discordapp.com/attachments/1545925708298063994/1582746862090199161/file_000000003eb4820e93361eed2134e878.png?ex=6b23df61&is=6b228de1&hm=c8b8bbada00aa80c15460e814d468696abe21b050b43437651ec090fe7649e2a&"
 BOAS_VINDAS_CARTAO = True
-BOAS_VINDAS_DM = ""             # (opcional) mensagem enviada no privado do membro. Vazio = não envia. Aceita as mesmas variáveis
-BOAS_VINDAS_APAGAR_SEG = 0      # apagar a mensagem de boas-vindas depois de X segundos (0 = nunca)
+BOAS_VINDAS_DM = ""
+BOAS_VINDAS_APAGAR_SEG = 0
 SAIDA_TEXTO = "😢 **{nome}** saiu do servidor. Agora somos **{membros}** membros."
-BOOST_AGRADECER = True          # agradece quando alguém impulsiona o servidor (no CANAL_BOOSTER; se vazio, no canal da mensagem de impulso)
+BOOST_AGRADECER = True
 
 # ==================== SORTEIOS / EXTRAS ====================
 EMOJI_SORTEIO = "🎉"
-SALA_TEMP_CRIADOR = 0           # ID de um canal de VOZ "➕ Criar sala": quem entra ganha uma sala própria (0 = desligado)
+SALA_TEMP_CRIADOR = 0
 SALA_TEMP_PREFIXO = "🔊 Sala de "
-COMANDOS_SEM_LOG = {"avatar", "userinfo", "serverinfo", "rank", "top", "afk", "sugestao"}   # comandos que não aparecem no #logs-geral
+COMANDOS_SEM_LOG = {"avatar", "userinfo", "serverinfo", "rank", "top", "afk", "sugestao"}
 
 # ==================== NÍVEIS / XP ====================
-# (Estas configurações faltavam no seu arquivo e o XP dava erro. Agora estão aqui.)
-XP_ATIVADO = True               # liga/desliga o sistema de níveis
-XP_COOLDOWN_SEG = 60            # cada pessoa ganha XP no máximo 1 vez a cada X segundos
-XP_POR_MENSAGEM = (15, 25)      # XP aleatório (mínimo, máximo) por mensagem
-CANAIS_SEM_XP = set()           # IDs de canais onde NÃO se ganha XP. Ex.: {123, 456}
-RECOMPENSAS_NIVEL = {}          # nível: ID do cargo dado ao chegar nele. Ex.: {5: 123456789012345678, 10: 987654321098765432}
-SO_MAIOR_CARGO_NIVEL = True     # True = fica só com o cargo do maior nível alcançado (tira os anteriores)
+XP_ATIVADO = True
+XP_COOLDOWN_SEG = 60
+XP_POR_MENSAGEM = (15, 25)
+CANAIS_SEM_XP = set()
+RECOMPENSAS_NIVEL = {}
+SO_MAIOR_CARGO_NIVEL = True
 
 # ==================== LISTAS E AJUSTES DOS FILTROS ====================
-# COMO ESCREVER AS LISTAS DE TEXTO (TERMOS_BAN e PALAVROES):
-#   - Palavra solta ("rola"): só pega a palavra INTEIRA (rola, rolas, r0la, r o l a, p.o.r.r.a)
-#     e NUNCA um pedaço de outra palavra (enrolando, desenrolado, computador, picanha...).
-#   - Expressão ("tomar no cu"): escreva COM ESPAÇOS. Pega com espaço, hífen ou tudo junto ("tomarnocu").
-#   - Não precisa se preocupar com acento, maiúscula, número no lugar de letra (p0rr4)
-#     nem letra repetida (porrrra). O plural com "s" também já é pego sozinho.
-
 TERMOS_BAN = [
     "check my bio", "check my profile", "look my bio", "look at my bio",
     "check bio", "olhar a biografia", "olhe minha bio", "free nitro",
     "nitro gratis", "onlyfans free"
 ]
 
-# Pedaços de endereço (site) típicos de golpe de Nitro/Steam. Link com isso = punição de golpe (GOLPE_ACAO).
 LINKS_GOLPE_PARTES = (
     "discord-nitro", "discordnitro", "nitro-discord", "nitrodiscord", "discord-gift", "discordgift",
     "discorcl", "dlscord", "disc0rd", "steamcommunlty", "steamcornmunity", "steancommunity",
@@ -416,25 +256,14 @@ PALAVROES = [
     "foda se", "tnc", "tomar no cu", "vsf", "vtnc", "pqp"
 ]
 
-# ---------- Imagens proibidas e golpes: o que o bot faz ----------
-# O bot pune imagem IDÊNTICA ou MUITO PARECIDA com uma imagem bloqueada (veja IMAGEM_TOLERANCIA logo abaixo):
-#   - imagens do /bloquear_imagem: vale se os 3 hashes (average, phash, dhash) estiverem TODOS dentro da tolerância;
-#   - hashes soltos de IMAGENS_BLOQUEADAS (abaixo): vale se algum hash da imagem enviada estiver dentro da tolerância (mais rígida).
-# Use /testar_imagem para conferir uma imagem sem punir ninguém (ele mostra a "diferença" dela para as bloqueadas).
-IMAGEM_ACAO = "kick"                 # quem manda imagem bloqueada: "kick" (expulsa) | "ban" (bane) | "apagar" (só apaga a mensagem e avisa no log)
-IMAGEM_TOLERANCIA = 8                # 0 = só imagem idêntica | 8 = idêntica OU muito parecida | maior = pega mais (e arrisca pegar imagem inocente)
-IMAGEM_TOLERANCIA_FIXOS = IMAGEM_TOLERANCIA // 2   # o mesmo, para os hashes soltos de IMAGENS_BLOQUEADAS (mais rígido, pois só têm 1 hash)
-GOLPE_ACAO = "ban"                   # quem manda golpe (TERMOS_BAN ou link falso de Nitro/Steam): "ban" ou "kick"
-LIMITE_IMAGENS_REGISTRADAS = 150     # máximo de imagens bloqueadas por comando
-
-# ⚠️ A LISTA FICA VAZIA DE PROPÓSITO. O código antigo vinha com 9 hashes que podem não ser escolhas suas, e junto com a
-# comparação "parecida" eles podiam punir imagem inocente. Agora só vale o que VOCÊ bloquear com /bloquear_imagem.
-# Se algum dos hashes antigos era seu, é só colocar de volta aqui dentro (entre aspas, separados por vírgula):
-#   '9977339a644d9a62', '936c6c4e946cd966', '9748a8dcbd4a2579', 'c48ff019712fe2c6', '91ac6db293ab09a6',
-#   'c1e1eb965c5e5cd0', 'f5de4a08bdbd5aa5', '956a6e944ac9a6c9', '931e6ae394d3486f'
+IMAGEM_ACAO = "kick"
+IMAGEM_TOLERANCIA = 8
+IMAGEM_TOLERANCIA_FIXOS = IMAGEM_TOLERANCIA // 2
+GOLPE_ACAO = "ban"
+LIMITE_IMAGENS_REGISTRADAS = 150
 IMAGENS_BLOQUEADAS = []
 
-LIMITE_DOWNLOAD = 25 * 1024 * 1024   # ignora arquivos maiores que isso
+LIMITE_DOWNLOAD = 25 * 1024 * 1024
 EXT_IMAGEM = (".png", ".apng", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 URL_REGEX = re.compile(r'https?://[^\s<>|"\']+', re.IGNORECASE)
 HEADERS_NAVEGADOR = {
@@ -450,30 +279,23 @@ EMOJI_UNICODE_RE = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')
 REPETICAO_RE = re.compile(r'(.)\1{24,}', re.DOTALL)
 
 # ==================== FILTRO DE TEXTO (PALAVRA INTEIRA) ====================
-# Por que existe: o filtro antigo juntava a frase inteira sem espaços ("fiqueienrolandoumpouco") e procurava
-# o palavrão DENTRO do texto, então "enrolando" e "desenrolado" (que têm "rola") eram apagados.
-# Agora o texto é separado em palavras e só vale quando a palavra INTEIRA é o palavrão.
 LEET = str.maketrans({'0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '$': 's', '@': 'a'})
 LEET_ARROBA_PREFIXO = str.maketrans({'0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '$': 's', '@': ' '})
 
 def limpar_texto(texto, arroba_e_letra=True):
-    """Minúsculo, sem acento, sem caracteres invisíveis e com número/símbolo trocado por letra (p0rr4 -> porra)."""
-    texto = re.sub(r'<a?:\w+:\d+>|<(?:@[!&]?|#)\d+>', ' ', texto)  # emojis customizados e menções não contam
+    texto = re.sub(r'<a?:\w+:\d+>|<(?:@[!&]?|#)\d+>', ' ', texto)
     texto = unicodedata.normalize('NFKD', texto.lower())
     texto = ''.join(c for c in texto if unicodedata.category(c) not in ('Mn', 'Cf'))
     return texto.translate(LEET if arroba_e_letra else LEET_ARROBA_PREFIXO)
 
 def reduzir(texto):
-    """Junta letras repetidas: porrrra -> pora (a lista também é reduzida, então 'porra' continua casando)."""
     return re.sub(r'(.)\1+', r'\1', texto)
 
 def tokenizar(texto, arroba_e_letra=True):
-    """Quebra o texto em palavras (só letras). 'pica-pau' vira uma palavra só, e 'p-o-r-r-a' também."""
     limpo = re.sub(r'(?<=[a-z])-(?=[a-z])', '', limpar_texto(texto, arroba_e_letra))
     return re.findall(r'[a-z]+', limpo)
 
 def compilar_lista(entradas):
-    """Separa a lista em palavras soltas e expressões (as com espaço)."""
     palavras, frases = {}, []
     for entrada in entradas:
         partes = re.findall(r'[a-z]+', limpar_texto(entrada))
@@ -487,10 +309,8 @@ def compilar_lista(entradas):
     return palavras, frases
 
 def achar_na_lista(texto, lista):
-    """Devolve o item da lista que aparece no texto (ou None). Só vale palavra INTEIRA, nunca pedaço de outra palavra."""
     achado = _achar(tokenizar(texto), lista)
     if achado is None and '@' in texto:
-        # "@rola": aqui o @ é só um prefixo (tipo menção), não a letra "a"
         achado = _achar(tokenizar(texto, arroba_e_letra=False), lista)
     return achado
 
@@ -499,15 +319,11 @@ def _achar(tokens, lista):
     if not tokens:
         return None
     reduzidos = [reduzir(t) for t in tokens]
-
-    # 1) Palavra solta inteira (aceita plural com "s": putas, rolas...)
     for r in reduzidos:
         if r in palavras:
             return palavras[r]
         if len(r) > 1 and r.endswith('s') and r[:-1] in palavras:
             return palavras[r[:-1]]
-
-    # 2) Expressões com várias palavras (separadas, coladas, com hífen, letra por letra...)
     for junto, entrada in frases:
         limite = len(junto) + 3
         for i, r in enumerate(reduzidos):
@@ -522,8 +338,6 @@ def _achar(tokens, lista):
                     return entrada
                 if not junto.startswith(atual):
                     break
-
-    # 3) Letras soltas ("p o r r a", "f.d.p", "k_r_l"): junta SÓ as letras que estão sozinhas
     corrida = []
     for t in tokens + ['']:
         if len(t) == 1:
@@ -541,7 +355,6 @@ TERMOS_BAN_C = compilar_lista(TERMOS_BAN)
 PALAVROES_C = compilar_lista(PALAVROES)
 
 def achar_convite(texto):
-    """Devolve o convite de OUTRO servidor que aparece no texto (ou None). Pega 'discord . gg / abc', caractere invisível e até letras espaçadas."""
     limpo = ''.join(c for c in texto if unicodedata.category(c) != 'Cf')
     achou_normal = False
     for m in CONVITE_RE.finditer(limpo):
@@ -549,8 +362,7 @@ def achar_convite(texto):
         if m.group("codigo").lower() not in CONVITES_PERMITIDOS:
             return m.group(0)
     if achou_normal:
-        return None   # só tinha convite liberado (CONVITES_PERMITIDOS)
-    # 2ª tentativa sem espaços nenhum: "d i s c o r d . g g / a b c"
+        return None
     for m in CONVITE_RE.finditer(re.sub(r'\s+', '', limpo)):
         if m.group("codigo").lower() not in CONVITES_PERMITIDOS:
             return m.group(0)
@@ -564,7 +376,6 @@ def dominio_permitido(url):
     return any(host == d or host.endswith("." + d) for d in DOMINIOS_PERMITIDOS)
 
 def achar_link_golpe(texto):
-    """Devolve o link de golpe (site falso de Nitro/Steam) que aparece no texto, ou None."""
     for url in URL_REGEX.findall(texto or ""):
         try:
             host = (urlparse(url).hostname or "").lower()
@@ -575,7 +386,6 @@ def achar_link_golpe(texto):
     return None
 
 def achar_formatacao_abusiva(texto):
-    """Linhas demais, emoji demais, caractere repetido, GRITARIA e texto 'zalgo'. Devolve o motivo ou None."""
     if not texto:
         return None
     if texto.count("\n") >= MAX_LINHAS:
@@ -589,22 +399,18 @@ def achar_formatacao_abusiva(texto):
     letras = [c for c in base if c.isalpha()]
     if len(letras) >= MIN_LETRAS_CAPS and sum(1 for c in letras if c.isupper()) / len(letras) >= MAX_CAPS_PCT:
         return "excesso de letras maiúsculas"
-    # Acento normal vira 1 caractere só no NFC; o que sobra de "marca combinada" é texto zalgo (Z̷̡a̶l̴g̸o̵)
     if sum(1 for c in unicodedata.normalize('NFC', texto) if unicodedata.category(c) == 'Mn') >= 10:
         return "texto com símbolos abusivos"
     return None
 
 def cortar(texto, limite=1000):
-    """Corta o texto no limite (com …) para caber nos campos do embed."""
     texto = str(texto if texto is not None else "")
     return texto if len(texto) <= limite else texto[:limite - 1] + "…"
 
 def bloco(texto, limite=900):
-    """Texto dentro de um bloco de código (sem deixar o texto quebrar o bloco)."""
     return "```" + cortar(texto, limite).replace("```", "'''") + "```"
 
 def parse_duracao(texto):
-    """'30m', '2h', '1d12h', '1w' -> segundos (ou None se não entendeu)."""
     texto = (texto or "").lower().strip()
     partes = re.findall(r'(\d+)\s*([smhdw])', texto)
     if not partes or re.sub(r'(\d+)\s*([smhdw])|\s', '', texto):
@@ -613,28 +419,23 @@ def parse_duracao(texto):
     return sum(int(n) * mult[u] for n, u in partes)
 
 # ==================== ANÁLISE DE IMAGENS (HASH) ====================
-# O bot pune imagem IDÊNTICA ou MUITO PARECIDA (até IMAGEM_TOLERANCIA de diferença):
-#   - Imagem do /bloquear_imagem: o bot guarda 3 hashes dela (average, phash e dhash). Os TRÊS precisam estar dentro da tolerância.
-#   - Hash solto do código (IMAGENS_BLOQUEADAS): não dá pra saber de qual tipo ele é, então vale se algum dos 3 hashes
-#     da imagem enviada estiver dentro da tolerância (IMAGEM_TOLERANCIA_FIXOS).
 ALGORITMOS = ("average", "phash", "dhash")
 
-HASHES_FIXOS = []   # (hash_em_texto, ImageHash)
+HASHES_FIXOS = []
 for _hex in IMAGENS_BLOQUEADAS:
     try:
         _h = imagehash.hex_to_hash(_hex)
         if _h.hash.shape != (8, 8):
             raise ValueError("o hash precisa ter 16 caracteres (tamanho padrão 8x8)")
         if not 4 <= bin(int(_hex, 16)).count("1") <= 60:
-            raise ValueError("hash 'liso' demais (imagem quase sem detalhe): pegaria imagem inocente")
+            raise ValueError("hash 'liso' demais")
         HASHES_FIXOS.append((_hex, _h))
     except Exception as _erro:
         print(f"[Aviso] Hash ignorado ({_hex}): {_erro}")
 
-HASHES_REGISTRADOS = []   # (nome, {algoritmo: ImageHash}) das imagens do /bloquear_imagem
+HASHES_REGISTRADOS = []
 
 def reconstruir_hashes(registradas):
-    """Recarrega a lista das imagens bloqueadas por comando. Troca a lista de uma vez (seguro com threads)."""
     global HASHES_REGISTRADOS
     HASHES_REGISTRADOS = [
         (e["nome"], {alg: imagehash.hex_to_hash(e["hashes"][alg]) for alg in ALGORITMOS})
@@ -642,13 +443,6 @@ def reconstruir_hashes(registradas):
     ]
 
 def avaliar_imagem(dados):
-    """
-    Roda em OUTRA THREAD (não trava o bot). Calcula os hashes da imagem (e de alguns frames, se for GIF/WEBP animado)
-    e confere se ela é IGUAL ou MUITO PARECIDA com alguma imagem bloqueada.
-    Retorna (frames, achado, menor):
-      achado = (origem, detalhe, distancia) da imagem bloqueada que ela repete/lembra (ou None se não lembra nenhuma)
-      menor  = (distância, origem) da imagem bloqueada mais próxima (o /testar_imagem mostra isso; não pune ninguém)
-    """
     frames = []
     with Image.open(BytesIO(dados)) as img:
         total = max(1, getattr(img, "n_frames", 1))
@@ -664,12 +458,11 @@ def avaliar_imagem(dados):
                 "dhash": imagehash.dhash(rgb),
             })
 
-    registradas = HASHES_REGISTRADOS   # "foto" da lista neste momento
+    registradas = HASHES_REGISTRADOS
     menor = None
     for hashes in frames:
-        liso = eh_hash_liso(hashes)   # frame quase sem detalhe (tela preta...): esse só vale se for IDÊNTICO
+        liso = eh_hash_liso(hashes)
         for nome, alvo in registradas:
-            # os TRÊS hashes precisam estar perto (o pior dos três é o que conta)
             dist = max(int(hashes[a] - alvo[a]) for a in ALGORITMOS)
             if menor is None or dist < menor[0]:
                 menor = (dist, nome)
@@ -684,13 +477,11 @@ def avaliar_imagem(dados):
     return frames, None, menor
 
 def eh_hash_liso(hashes):
-    """True se a imagem tem quase nenhum detalhe (uma cor só, degradê...): o hash dela bateria com muita imagem inocente."""
     def bits(alg):
         return bin(int(str(hashes[alg]), 16)).count("1")
     return not (4 <= bits("average") <= 60 and 4 <= bits("dhash") <= 60 and bits("phash") >= 16)
 
 def limpar_nome(nome):
-    """Nome simples (letras, números, espaço, - . ( )), numa linha só e com no máximo 50 caracteres."""
     nome = re.sub(r'[^\w\s\-.()]', '', nome or '')
     return re.sub(r'\s+', ' ', nome).strip()[:50]
 
@@ -700,7 +491,6 @@ def proximo_nome_livre(usados):
         n += 1
     return f"imagem-{n}"
 
-# Formato da mensagem que guarda cada imagem bloqueada no canal de registro (só os hashes, NUNCA a imagem)
 REGISTRO_RE = re.compile(
     r"Imagem bloqueada\*\* — (?P<nome>[^\n]*)\n"
     r"`average` `(?P<average>[0-9a-f]{16})`\n"
@@ -730,7 +520,6 @@ def ler_registro(texto):
         "quando": int(m.group("quando")),
     }
 
-# Formato da mensagem que guarda cada warn no canal de registro
 WARN_RE = re.compile(
     r"Warn\*\* — <@(?P<alvo>\d+)> • por <@(?P<staff>\d+)> • <t:(?P<quando>\d+):f>\n"
     r"Motivo: (?P<motivo>.*)",
@@ -750,27 +539,21 @@ def ler_warn(texto):
     }
 
 def nome_seguro(nome):
-    """Nome de arquivo seguro para anexar no Discord (só letras/números + extensão de imagem)."""
     base, ext = os.path.splitext(nome or "")
     ext = ext.lower() if ext.lower() in EXT_IMAGEM else ".png"
     base = re.sub(r'[^A-Za-z0-9_-]', '_', base)[:40] or "imagem"
     return base + ext
 
 def coletar_fontes_imagem(message, so_embeds=False):
-    """Lista (url, nome, anexo) de tudo que parece imagem na mensagem: anexos, encaminhadas, links e prévias."""
     fontes = []
-
     if not so_embeds:
         anexos = list(message.attachments)
-        # Mensagem ENCAMINHADA: os anexos ficam dentro do "snapshot" da mensagem original
         for snap in (getattr(message, "message_snapshots", None) or []):
             anexos.extend(getattr(snap, "attachments", None) or [])
         for a in anexos:
             tipo = (a.content_type or "").lower()
             if tipo.startswith("image/") or a.filename.lower().endswith(EXT_IMAGEM):
                 fontes.append((a.url, a.filename, a))
-
-        # Links diretos para imagem escritos no texto
         for url in URL_REGEX.findall(message.content or ""):
             url = url.rstrip(".,;:!?)]}")
             try:
@@ -779,14 +562,11 @@ def coletar_fontes_imagem(message, so_embeds=False):
                 continue
             if caminho.lower().endswith(EXT_IMAGEM):
                 fontes.append((url, os.path.basename(caminho), None))
-
-    # Prévias de link (embeds): o Discord gera depois, e avisa editando a mensagem
     for emb in message.embeds:
         for midia in (emb.image, emb.thumbnail):
             url = getattr(midia, "proxy_url", None) or getattr(midia, "url", None)
             if url:
                 fontes.append((url, "previa.png", None))
-
     unicas, vistas = [], set()
     for fonte in fontes:
         if fonte[0] not in vistas:
@@ -794,22 +574,17 @@ def coletar_fontes_imagem(message, so_embeds=False):
             unicas.append(fonte)
     return unicas[:10]
 
-# ==================== BANCO DE DADOS (XP, sorteios, AFK, cargos salvos) ====================
+# ==================== BANCO DE DADOS (XP, sorteios, AFK, cargos) ====================
 class Banco:
-    """
-    Guarda XP, sorteios, AFK, cargos salvos e o contador de tickets. Fica na memória (rápido) e é salvo a cada 2 minutos:
-      1) como ARQUIVO ANEXADO numa mensagem do canal privado #bot-dados (sobrevive mesmo se a hospedagem apagar arquivos)
-      2) numa cópia local de reserva (dados_k7ng.json), se a hospedagem deixar gravar
-    """
     def __init__(self):
         self.dados = self.vazio()
-        self.sujo = False        # True = tem coisa nova para salvar
-        self.msg_id = None       # mensagem do #bot-dados que guarda o arquivo
+        self.sujo = False
+        self.msg_id = None
         self.trava = None
 
     @staticmethod
     def vazio():
-        return {"xp": {}, "sorteios": {}, "afk": {}, "tickets": 0, "cargos_salvos": {}}
+        return {"xp": {}, "sorteios": {}, "afk": {}, "cargos_salvos": {}, "cargos_fixos": [], "cargos_temp": {}}
 
     def _completar(self):
         if not isinstance(self.dados, dict):
@@ -818,10 +593,6 @@ class Banco:
             self.dados.setdefault(chave, valor)
 
     async def carregar(self, guild):
-        """
-        Lê o banco do Discord (ou do arquivo local de reserva). Devolve False se NÃO conseguiu ler: nesse caso o bot
-        não salva nada por cima (para nunca apagar os seus dados por causa de um erro passageiro).
-        """
         self.trava = asyncio.Lock()
         canal = await obter_canal_privado(guild, NOME_CANAL_DADOS, TOPICO_DADOS)
         lido = False
@@ -838,21 +609,21 @@ class Banco:
                         self.msg_id = msg.id
                         lido = True
                         break
-                    break   # leu o canal inteiro sem erro (achando o arquivo ou não)
-                except ValueError as e:   # JSON corrompido
+                    break
+                except ValueError as e:
                     print(f"[ERRO] O arquivo do banco no canal #{NOME_CANAL_DADOS} está corrompido: {e!r}")
                     return False
                 except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError) as e:
                     print(f"[Aviso] Falha ao ler o banco (tentativa {tentativa + 1}/3): {e!r}")
                     await asyncio.sleep(3)
             else:
-                return False   # 3 falhas seguidas
+                return False
         if not lido and os.path.exists(ARQUIVO_LOCAL):
             try:
                 with open(ARQUIVO_LOCAL, "r", encoding="utf-8") as f:
                     self.dados = json.load(f)
                 lido = True
-                self.sujo = True   # manda a cópia local para o Discord no próximo salvamento
+                self.sujo = True
             except Exception as e:
                 print(f"[Aviso] Não consegui ler {ARQUIVO_LOCAL}: {e!r}")
         self._completar()
@@ -870,7 +641,7 @@ class Banco:
                 with open(ARQUIVO_LOCAL, "w", encoding="utf-8") as f:
                     f.write(texto)
             except OSError:
-                pass   # hospedagem sem permissão de gravar: tudo bem, o Discord é a cópia principal
+                pass
             guild = guild or bot.get_guild(GUILD_ID)
             if guild is None:
                 return
@@ -885,7 +656,7 @@ class Banco:
                         await canal.get_partial_message(self.msg_id).edit(attachments=[novo_arquivo()])
                         return
                     except discord.NotFound:
-                        self.msg_id = None   # apagaram a mensagem: cria outra
+                        self.msg_id = None
                 msg = await canal.send(
                     "💾 **Banco de dados do bot** — NÃO apague esta mensagem (é ela que guarda XP, sorteios, AFK e cargos salvos).",
                     file=novo_arquivo()
@@ -899,55 +670,44 @@ class Banco:
 class MeuBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
-        intents.members = True            # precisa estar ligado no Portal do Desenvolvedor
-        intents.message_content = True    # idem
-        super().__init__(command_prefix="!", intents=intents, help_command=None, max_messages=5000)
+        intents.members = True
+        intents.message_content = True
+        super().__init__(command_prefix=("!", "?"), intents=intents, help_command=None, max_messages=5000)
 
-        self.sessao_http = None           # sessão para baixar imagens SEM travar o bot
-        self.trava_registro = None        # evita dois comandos mexendo na lista ao mesmo tempo (criada no setup_hook)
-        self.imagens_registradas = {}     # imagens do /bloquear_imagem (id da mensagem do registro -> dados)
-        self.warns = defaultdict(list)    # id do usuário -> lista de warns
+        self.sessao_http = None
+        self.trava_registro = None
+        self.imagens_registradas = {}
+        self.warns = defaultdict(list)
         self.registros_carregados = False
-        self.banco = Banco()              # XP, sorteios, AFK...
+        self.banco = Banco()
         self.banco_carregado = False
 
-        # logs
-        self.canais_log = {}              # tipo de log -> id do canal em uso
-        self.travas_log = {}              # tipo de log -> Lock (evita criar o mesmo canal duas vezes)
-        self.falha_log = {}               # tipo de log -> quando falhou criar o canal (não insiste por 5 min)
-        self.ignorar_delete = set()       # mensagens que o próprio bot apagou (não repetir no #logs-mensagem)
-        self.silenciar_saida = set()      # membros que o bot expulsou/baniu (sem aviso de "saiu")
+        self.canais_log = {}
+        self.travas_log = {}
+        self.falha_log = {}
+        self.ignorar_delete = set()
+        self.silenciar_saida = set()
 
-        # automod
-        self.hist_msgs = defaultdict(deque)   # id -> (quando, canal, mensagem, conteúdo)
-        self.pontos = defaultdict(deque)      # id -> (quando, pontos)
-        self.punindo = set()                  # quem está sendo punido agora (evita punição dupla)
-        self.banindo = set()                  # quem está sendo banido agora (evita ban duplicado)
+        self.hist_msgs = defaultdict(deque)
+        self.pontos = defaultdict(deque)
+        self.punindo = set()
+        self.banindo = set()
 
-        # anti-raid
-        self.entradas_recentes = deque()      # (quando, id)
-        self.raid_ate = 0.0                   # time.monotonic() até quando o modo raid dura (0 = desligado)
+        self.entradas_recentes = deque()
+        self.raid_ate = 0.0
         self.raid_expulsos = 0
 
-        # anti-nuke
-        self.nuke_hist = defaultdict(deque)   # (id, ação) -> (quando, alvo)
-        self.nuke_punidos = {}                # id -> quando foi punido (evita reagir duas vezes)
+        self.nuke_hist = defaultdict(deque)
+        self.nuke_punidos = {}
 
-        # lockdown
-        self.lock_estado = {}                 # (canal, cargo) -> permissões que o canal tinha antes de travar
+        self.lock_estado = {}
 
-        # extras
-        self.convites = {}                    # código do convite -> usos (para descobrir quem convidou)
-        self.xp_cooldown = {}                 # id -> time.monotonic() da última mensagem que deu XP
-        self.tickets_fechando = set()         # canais de ticket que estão sendo fechados agora
-        self.criando_ticket = set()           # quem está criando ticket agora (evita clique duplo)
+        self.convites = {}
+        self.xp_cooldown = {}
 
     async def setup_hook(self):
         self.sessao_http = aiohttp.ClientSession()
         self.trava_registro = asyncio.Lock()
-        self.add_view(ViewTicketsBotoes())
-        self.add_view(ViewTicketsMenu())
-        self.add_view(ViewTicketControle())
         self.add_view(ViewVerificar())
         self.add_view(ViewBooster())
         self.add_dynamic_items(BotaoCargo)
@@ -955,15 +715,15 @@ class MeuBot(commands.Bot):
         salvar_banco.start()
         loop_sorteios.start()
         try:
-            await self.tree.sync(guild=GUILD_OBJ)   # comandos SÓ no K7NG
-            await self.tree.sync()                  # limpa os comandos globais da versão antiga (nada vaza para outros servidores)
+            await self.tree.sync(guild=GUILD_OBJ)
+            await self.tree.sync()
         except discord.HTTPException as e:
-            print(f"[ERRO] Não consegui sincronizar os comandos (o bot foi convidado com o escopo 'applications.commands'?): {e}")
+            print(f"[ERRO] Não consegui sincronizar os comandos: {e}")
 
     async def close(self):
         try:
             if self.banco_carregado and self.banco.sujo:
-                await self.banco.salvar()   # último salvamento antes de desligar
+                await self.banco.salvar()
         except Exception as e:
             print(f"[Aviso] Não consegui salvar o banco ao desligar: {e!r}")
         if self.sessao_http:
@@ -974,11 +734,9 @@ bot = MeuBot()
 GUILD_OBJ = discord.Object(id=GUILD_ID)
 
 def comando(**kwargs):
-    """Registra o comando de barra SÓ no K7NG."""
     return bot.tree.command(guild=GUILD_OBJ, **kwargs)
 
 def exige(**perms):
-    """Exige a permissão de verdade na hora de usar (o default_permissions sozinho o servidor pode mudar)."""
     def deco(func):
         func = app_commands.checks.has_permissions(**perms)(func)
         func = app_commands.default_permissions(**perms)(func)
@@ -986,23 +744,18 @@ def exige(**perms):
     return deco
 
 def exige_exec(**perms):
-    """Para subcomandos de grupo: só a checagem na hora de usar (a permissão padrão fica no grupo)."""
     def deco(func):
         return app_commands.checks.has_permissions(**perms)(func)
     return deco
 
-# Grupos de comandos (/sorteio ... e /ticket ...)
 sorteio_grupo = app_commands.Group(
     name="sorteio", description="Sorteios com reação 🎉", guild_only=True,
     default_permissions=discord.Permissions(manage_guild=True)
 )
-ticket_grupo = app_commands.Group(name="ticket", description="Comandos para usar dentro de um ticket", guild_only=True)
 bot.tree.add_command(sorteio_grupo, guild=GUILD_OBJ)
-bot.tree.add_command(ticket_grupo, guild=GUILD_OBJ)
 
 # ==================== FUNÇÕES AUXILIARES ====================
 class Anonimo:
-    """Representa alguém que não deu para buscar no Discord (só temos o ID)."""
     display_avatar = None
 
     def __init__(self, uid):
@@ -1011,7 +764,6 @@ class Anonimo:
         self.mention = f"<@{uid}>"
 
 def eh_confiavel(guild, uid):
-    """Dono do servidor, o próprio bot e a WHITELIST_IDS: nunca são punidos pelo anti-nuke."""
     return uid == bot.user.id or uid == guild.owner_id or uid in WHITELIST_IDS
 
 def eh_staff(membro):
@@ -1025,7 +777,7 @@ def eh_staff(membro):
     if CARGO_STAFF and membro.get_role(CARGO_STAFF):
         return True
     return any(membro.get_role(i) for i in CARGOS_STAFF_EXTRA)
-    
+
 def canal_ignorado(canal):
     if canal is None:
         return False
@@ -1033,7 +785,7 @@ def canal_ignorado(canal):
         return True
     cat_id = getattr(canal, "category_id", None)
     return cat_id in CATEGORIAS_IGNORADAS
-      
+
 def eh_novato(membro):
     entrou = getattr(membro, "joined_at", None)
     if not entrou:
@@ -1063,7 +815,6 @@ def raid_ativo():
     return time.monotonic() < bot.raid_ate
 
 def cargo_seguro(guild, cargo):
-    """O bot consegue dar esse cargo? E ele é inofensivo (sem nenhuma permissão perigosa)?"""
     if cargo is None or cargo.is_default() or cargo.managed:
         return False
     if cargo >= guild.me.top_role:
@@ -1082,13 +833,11 @@ async def buscar_usuario(uid):
         return Anonimo(uid)
 
 def marcar_ignorar(msg_id):
-    """Avisa o log de mensagens que fomos NÓS que apagamos essa mensagem (o automod já registra o motivo)."""
     if len(bot.ignorar_delete) > 5000:
         bot.ignorar_delete.clear()
     bot.ignorar_delete.add(msg_id)
 
 async def apagar_mensagens(guild, refs):
-    """Apaga uma lista de (id_do_canal, id_da_mensagem), em lote quando dá."""
     por_canal = defaultdict(list)
     for canal_id, msg_id in refs:
         por_canal[canal_id].append(msg_id)
@@ -1103,7 +852,7 @@ async def apagar_mensagens(guild, refs):
             else:
                 await canal.delete_messages([discord.Object(id=i) for i in ids])
         except discord.HTTPException:
-            for i in ids:   # lote falhou (mensagem velha/já apagada): tenta uma por uma
+            for i in ids:
                 try:
                     await canal.get_partial_message(i).delete()
                 except discord.HTTPException:
@@ -1117,12 +866,51 @@ async def avisar_canal(canal, texto):
     except discord.HTTPException:
         pass
 
+# ==================== XP / NÍVEIS ====================
+def calcular_nivel(xp):
+    nivel = 0
+    gasto = 0
+    while True:
+        necessario = 100 + nivel * 50
+        if xp < gasto + necessario:
+            return nivel, xp - gasto, necessario
+        gasto += necessario
+        nivel += 1
+
+async def dar_xp(message):
+    if not XP_ATIVADO or not bot.banco_carregado:
+        return
+    if message.channel.id in CANAIS_SEM_XP:
+        return
+    uid = str(message.author.id)
+    agora = time.monotonic()
+    if agora - bot.xp_cooldown.get(uid, -10000.0) < XP_COOLDOWN_SEG:
+        return
+    bot.xp_cooldown[uid] = agora
+    ganho = random.randint(*XP_POR_MENSAGEM)
+    xp_dict = bot.banco.dados["xp"]
+    atual = xp_dict.get(uid, [0])[0]
+    nivel_antes = calcular_nivel(atual)[0]
+    novo = atual + ganho
+    xp_dict[uid] = [novo]
+    bot.banco.sujo = True
+    nivel_depois = calcular_nivel(novo)[0]
+    if nivel_depois > nivel_antes and nivel_depois in RECOMPENSAS_NIVEL:
+        guild = message.guild
+        cargo = guild.get_role(RECOMPENSAS_NIVEL[nivel_depois])
+        if cargo and cargo_seguro(guild, cargo):
+            try:
+                if SO_MAIOR_CARGO_NIVEL:
+                    antigos = [guild.get_role(cid) for nv, cid in RECOMPENSAS_NIVEL.items() if nv < nivel_depois]
+                    antigos = [r for r in antigos if r and r in message.author.roles]
+                    if antigos:
+                        await message.author.remove_roles(*antigos, reason="Subiu de nível")
+                await message.author.add_roles(cargo, reason=f"Chegou ao nível {nivel_depois}")
+            except discord.HTTPException:
+                pass
+
 # ==================== ACHAR CANAIS E CATEGORIAS ====================
 def achar_canal_por_nome(guild, nomes, publico=False):
-    """
-    Acha um canal de texto pelo nome. Aceita nome decorado, tipo 〖📄〗「logs-geral」 (basta conter o nome).
-    publico=True só considera canais que o @everyone enxerga (para não marcar um canal de log por engano).
-    """
     if isinstance(nomes, str):
         nomes = (nomes,)
     candidatos = guild.text_channels
@@ -1141,7 +929,6 @@ def achar_canal_por_nome(guild, nomes, publico=False):
     return None
 
 def achar_canal_texto(guild, id_config, nomes=(), publico=False):
-    """Canal pelo ID da configuração; se for 0 (ou sumiu), procura pelo nome."""
     canal = guild.get_channel(id_config) if id_config else None
     if canal is None and nomes:
         canal = achar_canal_por_nome(guild, nomes, publico)
@@ -1158,14 +945,12 @@ def achar_categoria(guild, nome):
     return None
 
 def cargos_staff_config(guild):
-    """Cargos de staff que VOCÊ configurou (CARGO_STAFF + CARGOS_STAFF_EXTRA)."""
     ids = set(CARGOS_STAFF_EXTRA)
     if CARGO_STAFF:
         ids.add(CARGO_STAFF)
     return [r for r in (guild.get_role(i) for i in ids) if r]
 
 async def obter_categoria(guild, nome):
-    """Acha (ou cria) uma categoria privada: só a staff vê."""
     categoria = achar_categoria(guild, nome)
     if categoria:
         return categoria
@@ -1178,13 +963,10 @@ async def obter_categoria(guild, nome):
         overwrites[cargo] = discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True)
     return await guild.create_category(nome, overwrites=overwrites, reason="Categoria criada pelo bot de segurança")
 
-# ==================== CANAIS PRIVADOS DO BOT ====================
 async def obter_canal_privado(guild, nome, topico, criar=False, categoria=None):
-    """Acha (ou cria, se criar=True) um canal privado: só a staff lê, só o bot escreve."""
     canal = discord.utils.get(guild.text_channels, name=nome)
     if canal or not criar:
         return canal
-
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
         guild.me: discord.PermissionOverwrite(
@@ -1197,16 +979,12 @@ async def obter_canal_privado(guild, nome, topico, criar=False, categoria=None):
         ref = guild.get_channel(CANAL_BAN) if CANAL_BAN else None
         categoria = getattr(ref, "category", None)
     return await guild.create_text_channel(
-        nome,
-        overwrites=overwrites,
-        category=categoria,
-        topic=topico[:1000],
+        nome, overwrites=overwrites, category=categoria, topic=topico[:1000],
         reason="Canal privado do bot de segurança"
     )
 
-# ==================== CANAIS DE LOG (UM PARA CADA ASSUNTO) ====================
+# ==================== CANAIS DE LOG ====================
 def achar_canal_log(guild, tipo):
-    """Procura (sem criar) o canal desse tipo de log: primeiro pelo ID da configuração, depois pelo nome."""
     id_config, nome, _, _ = CANAIS_LOG[tipo]
     canal = guild.get_channel(id_config) if id_config else None
     if canal is None:
@@ -1216,7 +994,7 @@ def achar_canal_log(guild, tipo):
 async def criar_canal_log(guild, tipo):
     id_config, nome, categoria_nome, descricao = CANAIS_LOG[tipo]
     if id_config:
-        print(f"[Aviso] Não achei o canal de log '{tipo}' (ID {id_config}). O bot não enxerga esse canal? Vou usar/criar #{nome}.")
+        print(f"[Aviso] Não achei o canal de log '{tipo}' (ID {id_config}). Vou usar/criar #{nome}.")
     try:
         categoria = await obter_categoria(guild, categoria_nome)
         return await obter_canal_privado(guild, nome, descricao, criar=True, categoria=categoria)
@@ -1225,7 +1003,6 @@ async def criar_canal_log(guild, tipo):
         return None
 
 async def obter_canal_log(guild, tipo, criar=None):
-    """Devolve o canal do tipo de log pedido (chaves de CANAIS_LOG). Cria sozinho se faltar e LOGS_AUTO_CRIAR estiver ligado."""
     em_uso = bot.canais_log.get(tipo)
     if em_uso:
         canal = guild.get_channel(em_uso)
@@ -1237,9 +1014,9 @@ async def obter_canal_log(guild, tipo, criar=None):
         if not criar:
             return None
         if time.monotonic() - bot.falha_log.get(tipo, -10000.0) < 300:
-            return None   # falhou há pouco tempo: não fica insistindo
+            return None
         async with bot.travas_log.setdefault(tipo, asyncio.Lock()):
-            canal = achar_canal_log(guild, tipo)   # outra tarefa pode ter criado enquanto esperávamos
+            canal = achar_canal_log(guild, tipo)
             if canal is None:
                 canal = await criar_canal_log(guild, tipo)
         if canal is None:
@@ -1248,9 +1025,7 @@ async def obter_canal_log(guild, tipo, criar=None):
     bot.canais_log[tipo] = canal.id
     return canal
 
-# ==================== ENVIO DE LOGS ====================
 async def enviar_log(guild, tipo, titulo, descricao="", campos=None, cor=COR, usuario=None, arquivo=None, canal=None):
-    """Manda um embed para o canal do tipo de log pedido (ou para `canal`, se for passado). Se falhar, só avisa no console."""
     canal = canal or await obter_canal_log(guild, tipo)
     if canal is None:
         return None
@@ -1270,17 +1045,14 @@ async def enviar_log(guild, tipo, titulo, descricao="", campos=None, cor=COR, us
         print(f"[Aviso] Não consegui enviar o log '{tipo}': {e}")
         return None
 
-# ==================== LOGS DE PUNIÇÃO (#logs-ban e #logs-mute) ====================
 async def log_punicao(guild, user, staff, acao, motivo, prova_url=None, prova_arquivo=None, prova_texto=None, tipo="ban"):
     canal = await obter_canal_log(guild, tipo)
     if not canal:
         return
-
     icone = "🔨" if tipo == "ban" else "🔇"
     embed = discord.Embed(title=f"{icone} {NOME_SERVIDOR} - Punição Aplicada", color=COR, timestamp=discord.utils.utcnow())
     if getattr(user, "display_avatar", None):
         embed.set_thumbnail(url=user.display_avatar.url)
-
     descricao = (
         f"👤 **Usuário:** {user.mention}\n"
         f"📛 **Nick:** `{user.name}`\n"
@@ -1295,14 +1067,12 @@ async def log_punicao(guild, user, staff, acao, motivo, prova_url=None, prova_ar
 
     arquivo = None
     if prova_arquivo:
-        # A imagem vai ANEXADA no log: o link do Discord morre quando a mensagem é apagada
         dados, nome = prova_arquivo
         arquivo = discord.File(BytesIO(dados), filename=nome)
         embed.set_image(url=f"attachment://{nome}")
     elif prova_url:
         embed.set_image(url=prova_url)
     rodape(embed, guild)
-
     try:
         if arquivo:
             await canal.send(embed=embed, file=arquivo)
@@ -1310,9 +1080,7 @@ async def log_punicao(guild, user, staff, acao, motivo, prova_url=None, prova_ar
             await canal.send(embed=embed)
     except discord.HTTPException as e:
         if not arquivo:
-            print(f"[Aviso] Não consegui enviar o log de punição: {e}")
             return
-        # Arquivo grande demais para o canal: manda o log sem anexar
         if prova_url:
             embed.set_image(url=prova_url)
         else:
@@ -1323,11 +1091,9 @@ async def log_punicao(guild, user, staff, acao, motivo, prova_url=None, prova_ar
             print(f"[Aviso] Não consegui enviar o log de punição: {e2}")
 
 async def enviar_alerta(guild, titulo, descricao):
-    """Alerta de segurança (raid, nuke, bot barrado, lockdown...) no canal de logs de ban."""
     await enviar_log(guild, "ban", titulo, descricao[:4000])
 
 async def alertar_dono(guild, titulo, texto):
-    """Avisa o dono por DM (caso o canal de alertas esteja escondido/apagado por um invasor)."""
     try:
         dono = guild.owner or await guild.fetch_member(guild.owner_id)
         await dono.send(f"**{titulo}**\n{texto}"[:1900])
@@ -1335,25 +1101,21 @@ async def alertar_dono(guild, titulo, texto):
         pass
 
 async def log_falha_punicao(guild, alvo, motivo, erro, verbo="banir"):
-    """Avisa quando o bot NÃO conseguiu banir/expulsar (antes só aparecia no console)."""
     await enviar_alerta(
         guild,
         f"⚠️ {NOME_SERVIDOR} - Falha ao {verbo.capitalize()}",
         f"👤 **Usuário:** {alvo.mention} (`{alvo.id}`)\n"
         f"📄 **Motivo:** {motivo}\n"
-        f"❌ **Erro:** `{type(erro).__name__}`\n\n"
-        f"Confira se o cargo do bot está **acima** do cargo dessa pessoa e se ele tem a permissão para {verbo}. "
-        f"Ninguém consegue {verbo} o dono do servidor."
+        f"❌ **Erro:** `{type(erro).__name__}`"
     )
 
-# ==================== LOGS DE MENSAGENS (#logs-mensagem) ====================
 def ids_canais_log():
     return set(bot.canais_log.values())
 
 async def log_mensagem_apagada(guild, msg):
     if msg is None or msg.author.bot:
         return
-    if msg.id in bot.ignorar_delete:   # fomos nós que apagamos (o automod já registrou o motivo)
+    if msg.id in bot.ignorar_delete:
         bot.ignorar_delete.discard(msg.id)
         return
     if msg.channel.id in ids_canais_log():
@@ -1384,13 +1146,10 @@ async def log_apagadas_em_massa(guild, canal_id, mensagens_cache, total):
         f"[{m.created_at:%d/%m/%Y %H:%M:%S}] {m.author} ({m.author.id}): {m.content}"
         for m in sorted(mensagens_cache, key=lambda m: m.created_at)
     ]
-    arquivo = None
-    if linhas:
-        arquivo = discord.File(BytesIO("\n".join(linhas).encode("utf-8")), filename="mensagens_apagadas.txt")
+    arquivo = discord.File(BytesIO("\n".join(linhas).encode("utf-8")), filename="mensagens_apagadas.txt") if linhas else None
     descricao = f"📍 **Canal:** <#{canal_id}>\n🗑️ **Mensagens apagadas:** {total}\n💾 **Guardadas no arquivo:** {len(linhas)}"
     await enviar_log(guild, "mensagens", "🧹 Mensagens apagadas em massa", descricao, cor=COR, arquivo=arquivo)
 
-# ==================== LOGS DE MEMBROS (#logs-geral e #logs-membros) ====================
 async def log_entrada(membro, convite=None):
     guild = membro.guild
     idade = (discord.utils.utcnow() - membro.created_at).days
@@ -1430,7 +1189,6 @@ async def log_apelido(antes, depois):
     await enviar_log(depois.guild, "membros", "📝 Apelido alterado", f"👤 {depois.mention}", campos, cor=COR_AMARELA, usuario=depois)
 
 async def log_usuario(antes, depois):
-    """Mudou nome de usuário, nome de exibição ou foto de perfil (vale em todos os servidores, então só logamos quem está no K7NG)."""
     guild = bot.get_guild(GUILD_ID)
     membro = guild.get_member(depois.id) if guild else None
     if membro is None:
@@ -1445,10 +1203,9 @@ async def log_usuario(antes, depois):
     if campos:
         await enviar_log(guild, "membros", "👤 Perfil alterado", membro.mention, campos, cor=COR_AMARELA, usuario=membro)
 
-# ==================== LOGS DE VOZ (#logs-voz) ====================
 async def log_voz(membro, antes, depois):
     if antes.channel == depois.channel:
-        return   # só mudou mute/deaf/câmera/transmissão
+        return
     if antes.channel is None:
         titulo, cor = "🔊 Entrou em canal de voz", COR_VERDE
         descricao = f"{membro.mention} entrou em {depois.channel.mention}"
@@ -1460,11 +1217,9 @@ async def log_voz(membro, antes, depois):
         descricao = f"{membro.mention}: {antes.channel.mention} ➜ {depois.channel.mention}"
     await enviar_log(membro.guild, "voz", titulo, descricao, cor=cor, usuario=membro)
 
-# ==================== LOGS DO SERVIDOR (#logs-servidor): canais, cargos, emojis... com QUEM fez ====================
 CHAVES_RUIDO = {"position", "id", "type"}
 
 def descrever_mudancas(entry, limite=10):
-    """Resume o que mudou numa entrada do Registro de Auditoria (antes ➜ depois)."""
     try:
         antes, depois = dict(entry.before), dict(entry.after)
     except Exception:
@@ -1500,10 +1255,9 @@ def nome_do_alvo(entry):
     return "?"
 
 async def log_auditoria(entry):
-    """Registra mudanças no servidor e cargos dados/tirados de membros, sempre dizendo QUEM fez."""
     guild = entry.guild
     if entry.user_id == bot.user.id:
-        return   # o que o próprio bot faz já tem log próprio
+        return
     A = discord.AuditLogAction
     acao = entry.action
     quem = f"<@{entry.user_id}>" if entry.user_id else "desconhecido"
@@ -1555,7 +1309,6 @@ async def log_auditoria(entry):
         descricao += f"\n📄 **Motivo:** {entry.reason}"
     await enviar_log(guild, tipo, titulo, descricao, cor=cor)
 
-# ==================== LOG DE COMANDOS DA STAFF (#logs-geral) ====================
 async def log_comando(interaction, command):
     if interaction.guild is None or interaction.guild.id != GUILD_ID:
         return
@@ -1575,7 +1328,6 @@ async def log_comando(interaction, command):
 
 # ==================== PUNIÇÕES ====================
 def bot_pode_punir(guild, alvo):
-    """False se o bot com certeza NÃO consegue banir/expulsar essa pessoa (dono do servidor ou cargo igual/maior que o do bot)."""
     if alvo.id == guild.owner_id:
         return False
     if isinstance(alvo, discord.Member) and alvo.top_role >= guild.me.top_role:
@@ -1585,24 +1337,17 @@ def bot_pode_punir(guild, alvo):
 async def executar_banimento(guild, alvo, staff, motivo, acao_log, prova_url=None, prova_arquivo=None,
                              apagar_segundos=0, prova_texto=None):
     if alvo.id in bot.banindo:
-        return True  # já tem um ban em andamento para essa pessoa (ex.: várias imagens de uma vez)
+        return True
     bot.banindo.add(alvo.id)
-
     try:
         if not bot_pode_punir(guild, alvo):
-            print(f"[ERRO PERMISSÃO] Não dá para banir {alvo.name} ({alvo.id}): dono do servidor ou cargo acima do bot.")
-            try:
-                await log_falha_punicao(guild, alvo, motivo, PermissionError("hierarquia de cargos"), "banir")
-            except Exception:
-                pass
+            await log_falha_punicao(guild, alvo, motivo, PermissionError("hierarquia de cargos"), "banir")
             return False
-
         carta_dm = (
             f"**{NOME_SERVIDOR} | Aviso de Banimento**\n\n"
             f"Caro(a) {alvo.mention},\n\n"
             f"Você foi banido(a) por violar as nossas regras.\n\n"
             f"**Motivo:** {motivo}\n\n"
-            f"A decisão de banir permanece final e não será revertida sem uma consideração significativa da nossa equipe.\n\n"
             f"*Atenciosamente,*\n"
             f"**Equipe de Moderação - {NOME_SERVIDOR}**"
         )
@@ -1610,7 +1355,6 @@ async def executar_banimento(guild, alvo, staff, motivo, acao_log, prova_url=Non
             await alvo.send(carta_dm)
         except Exception:
             pass
-
         try:
             kwargs = {"reason": f"{staff.name} | {motivo}"[:480]}
             if apagar_segundos:
@@ -1618,22 +1362,17 @@ async def executar_banimento(guild, alvo, staff, motivo, acao_log, prova_url=Non
             bot.silenciar_saida.add(alvo.id)
             try:
                 await guild.ban(alvo, **kwargs)
-            except TypeError:   # discord.py antigo (< 2.1) não conhece delete_message_seconds
+            except TypeError:
                 kwargs.pop("delete_message_seconds", None)
                 await guild.ban(alvo, **kwargs)
         except Exception as e:
             bot.silenciar_saida.discard(alvo.id)
-            print(f"[ERRO PERMISSÃO] Não foi possível banir o usuário {alvo.name} ({alvo.id}). Detalhe: {e}")
-            try:
-                await log_falha_punicao(guild, alvo, motivo, e, "banir")
-            except Exception:
-                pass
+            await log_falha_punicao(guild, alvo, motivo, e, "banir")
             return False
-
         try:
             await log_punicao(guild, alvo, staff, acao_log, motivo, prova_url, prova_arquivo, prova_texto)
-        except Exception as e:
-            print(f"[Aviso] {alvo.name} foi banido, mas o log da punição falhou: {e}")
+        except Exception:
+            pass
         return True
     finally:
         bot.banindo.discard(alvo.id)
@@ -1641,15 +1380,11 @@ async def executar_banimento(guild, alvo, staff, motivo, acao_log, prova_url=Non
 async def executar_expulsao(guild, alvo, staff, motivo, acao_log, dm=True,
                             prova_url=None, prova_arquivo=None, prova_texto=None):
     if alvo.id in bot.banindo:
-        return True   # já tem uma punição em andamento para essa pessoa (ex.: várias imagens de uma vez)
+        return True
     bot.banindo.add(alvo.id)
     try:
         if not bot_pode_punir(guild, alvo):
-            print(f"[ERRO PERMISSÃO] Não dá para expulsar {alvo.name} ({alvo.id}): dono do servidor ou cargo acima do bot.")
-            try:
-                await log_falha_punicao(guild, alvo, motivo, PermissionError("hierarquia de cargos"), "expulsar")
-            except Exception:
-                pass
+            await log_falha_punicao(guild, alvo, motivo, PermissionError("hierarquia de cargos"), "expulsar")
             return False
         if dm:
             try:
@@ -1661,38 +1396,33 @@ async def executar_expulsao(guild, alvo, staff, motivo, acao_log, dm=True,
             await guild.kick(alvo, reason=f"{staff.name} | {motivo}"[:480])
         except discord.NotFound:
             bot.silenciar_saida.discard(alvo.id)
-            return True   # a pessoa já tinha saído do servidor
+            return True
         except Exception as e:
             bot.silenciar_saida.discard(alvo.id)
-            print(f"[ERRO PERMISSÃO] Não foi possível expulsar {alvo.name} ({alvo.id}). Detalhe: {e}")
-            try:
-                await log_falha_punicao(guild, alvo, motivo, e, "expulsar")
-            except Exception:
-                pass
+            await log_falha_punicao(guild, alvo, motivo, e, "expulsar")
             return False
         try:
             await log_punicao(guild, alvo, staff, acao_log, motivo, prova_url, prova_arquivo, prova_texto)
-        except Exception as e:
-            print(f"[Aviso] {alvo.name} foi expulso, mas o log da punição falhou: {e}")
+        except Exception:
+            pass
         return True
     finally:
         bot.banindo.discard(alvo.id)
 
 async def aplicar_mute(guild, membro, staff, minutos, motivo, acao_log):
-    minutos = max(1, min(int(minutos), 40320))   # o Discord aceita no máximo 28 dias
+    minutos = max(1, min(int(minutos), 40320))
     try:
         await membro.timeout(datetime.timedelta(minutes=minutos), reason=f"{staff.name} | {motivo}"[:480])
     except Exception as e:
-        print(f"[ERRO PERMISSÃO] Não foi possível silenciar {getattr(membro, 'name', membro.id)}. Detalhe: {e}")
+        print(f"[ERRO PERMISSÃO] Não foi possível silenciar {getattr(membro, 'name', membro.id)}: {e}")
         return False
     try:
         await log_punicao(guild, membro, staff, f"{acao_log} ({formatar_duracao(minutos)})", motivo, tipo="mute")
-    except Exception as e:
-        print(f"[Aviso] Mute aplicado, mas o log da punição falhou: {e}")
+    except Exception:
+        pass
     return True
 
 async def remover_cargos(membro, motivo):
-    """Tira todos os cargos que o bot consegue tirar (usado quando não dá para banir quem fez nuke)."""
     guild = membro.guild
     alvos = [r for r in membro.roles if not r.is_default() and not r.managed and r < guild.me.top_role]
     if not alvos:
@@ -1704,9 +1434,6 @@ async def remover_cargos(membro, motivo):
         return []
 
 # ==================== REGISTROS GUARDADOS NO DISCORD (IMAGENS E WARNS) ====================
-# Cada /bloquear_imagem vira UMA mensagem (só com os códigos/hashes, sem a imagem) no canal privado #imagens-bloqueadas.
-# Cada /warn vira UMA mensagem no canal privado #warns-registro.
-# Quando o bot liga, ele lê esses canais e recarrega tudo. Assim nada se perde se a hospedagem apagar arquivos.
 async def carregar_registros(guild):
     carregadas = {}
     canal = await obter_canal_privado(guild, NOME_CANAL_REGISTRO, TOPICO_REGISTRO)
@@ -1720,10 +1447,9 @@ async def carregar_registros(guild):
                     dados.update(msg_id=msg.id, canal_id=canal.id)
                     carregadas[msg.id] = dados
         except Exception as e:
-            print(f"[Aviso] Não consegui ler o canal #{NOME_CANAL_REGISTRO}: {e}")
+            print(f"[Aviso] Não consegui ler #{NOME_CANAL_REGISTRO}: {e}")
     bot.imagens_registradas = carregadas
     reconstruir_hashes(carregadas.values())
-    print(f"[Imagens] {len(carregadas)} imagem(ns) bloqueada(s) por comando carregada(s).")
 
     warns = defaultdict(list)
     canal = await obter_canal_privado(guild, NOME_CANAL_WARNS, TOPICO_WARNS)
@@ -1737,9 +1463,8 @@ async def carregar_registros(guild):
                     dados.update(msg_id=msg.id, canal_id=canal.id)
                     warns[dados["alvo"]].append(dados)
         except Exception as e:
-            print(f"[Aviso] Não consegui ler o canal #{NOME_CANAL_WARNS}: {e}")
+            print(f"[Aviso] Não consegui ler #{NOME_CANAL_WARNS}: {e}")
     bot.warns = warns
-    print(f"[Warns] {sum(len(v) for v in warns.values())} warn(s) carregado(s).")
 
 def texto_acao_imagem():
     return {
@@ -1749,7 +1474,6 @@ def texto_acao_imagem():
     }.get(IMAGEM_ACAO, "será punido(a)")
 
 async def registrar_imagem(guild, user, dados, nome=None):
-    """Bloqueia uma imagem (usado pelo /bloquear_imagem). Retorna (ok, texto_para_o_admin)."""
     loop = asyncio.get_running_loop()
     try:
         frames, achado, _ = await loop.run_in_executor(None, avaliar_imagem, dados)
@@ -1757,87 +1481,51 @@ async def registrar_imagem(guild, user, dados, nome=None):
         return False, f"❌ Não consegui ler essa imagem: `{e}`"
     if not frames:
         return False, "❌ Não consegui calcular os hashes dessa imagem."
-
     if achado:
         origem, _, dist = achado
         quem = "uma imagem da lista fixa do código" if origem == "lista" else f"`{origem}`"
-        como = "idêntica" if dist == 0 else f"muito parecida (diferença {dist})"
-        return False, f"ℹ️ Essa imagem **já é bloqueada**: é {como} a {quem}. Não precisei adicionar."
-
-    # Em GIF animado, usa o primeiro frame que tenha detalhe (o 1º às vezes é só uma tela preta)
+        return False, f"ℹ️ Essa imagem **já é bloqueada**: diferença {dist} de {quem}."
     escolhido = next((f for f in frames if not eh_hash_liso(f)), None)
     if escolhido is None:
-        return False, "❌ Essa imagem tem quase nenhum detalhe (uma cor só, degradê...). Bloquear ela puniria muita gente inocente."
-
+        return False, "❌ Essa imagem tem quase nenhum detalhe."
     async with bot.trava_registro:
         if len(bot.imagens_registradas) >= LIMITE_IMAGENS_REGISTRADAS:
-            return False, f"❌ Limite de {LIMITE_IMAGENS_REGISTRADAS} imagens atingido. Remova alguma com `/desbloquear_imagem`."
+            return False, f"❌ Limite de {LIMITE_IMAGENS_REGISTRADAS} imagens atingido."
         usados = {e["nome"].lower() for e in bot.imagens_registradas.values()}
         nome = limpar_nome(nome) or proximo_nome_livre(usados)
         if nome.lower() in usados:
-            return False, f"❌ Já existe uma imagem chamada `{nome}`. Escolha outro nome."
-
-        canal_ja_existia = await obter_canal_privado(guild, NOME_CANAL_REGISTRO, TOPICO_REGISTRO) is not None
+            return False, f"❌ Já existe uma imagem chamada `{nome}`."
         try:
             canal = await obter_canal_privado(guild, NOME_CANAL_REGISTRO, TOPICO_REGISTRO, criar=True)
             hashes_hex = {alg: str(escolhido[alg]) for alg in ALGORITMOS}
             quando = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
-            msg = await canal.send(
-                montar_registro(nome, hashes_hex, user.id, quando),
-                allowed_mentions=discord.AllowedMentions.none()
-            )
-        except discord.HTTPException as e:  # inclui Forbidden (sem permissão)
-            return False, (
-                f"❌ Não consegui guardar a lista no canal `#{NOME_CANAL_REGISTRO}` ({type(e).__name__}). "
-                f"Crie um canal com esse nome (só para staff), dê ao bot permissão de ver e enviar mensagens nele e tente de novo."
-            )
+            msg = await canal.send(montar_registro(nome, hashes_hex, user.id, quando), allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as e:
+            return False, f"❌ Não consegui guardar a lista em `#{NOME_CANAL_REGISTRO}` ({type(e).__name__})."
         bot.imagens_registradas[msg.id] = {
             "nome": nome, "hashes": hashes_hex, "por": user.id, "quando": quando,
             "msg_id": msg.id, "canal_id": canal.id
         }
         reconstruir_hashes(bot.imagens_registradas.values())
-
-    texto = (
-        f"✅ **Imagem bloqueada** como `{nome}`.\n"
-        f"Quem enviar **essa imagem ou uma muito parecida** no {NOME_SERVIDOR} {texto_acao_imagem()}."
-    )
-    if not canal_ja_existia:
-        texto += (
-            f"\n\n📁 Criei o canal privado `#{NOME_CANAL_REGISTRO}` para guardar a lista "
-            f"(só os códigos, não a imagem). **Não apague as mensagens dele.**"
-        )
-    return True, texto
+    return True, f"✅ **Imagem bloqueada** como `{nome}`. Quem enviar no {NOME_SERVIDOR} {texto_acao_imagem()}."
 
 async def remover_imagem(nome):
-    """Desbloqueia pelo nome (usado pelo /desbloquear_imagem). Retorna (ok, texto_para_o_admin)."""
     async with bot.trava_registro:
         chave = (nome or "").strip().lower()
         alvos = [e for e in bot.imagens_registradas.values() if e["nome"].lower() == chave]
         if not alvos:
-            return False, f"❌ Não achei nenhuma imagem bloqueada chamada `{nome}`. Veja os nomes com `/listar_imagens`."
-        falhas = 0
+            return False, f"❌ Não achei nenhuma imagem bloqueada chamada `{nome}`."
         for e in alvos:
             bot.imagens_registradas.pop(e["msg_id"], None)
             try:
                 canal = bot.get_channel(e["canal_id"]) or await bot.fetch_channel(e["canal_id"])
                 await canal.get_partial_message(e["msg_id"]).delete()
-            except discord.NotFound:
-                pass  # a mensagem já tinha sido apagada
-            except Exception as ex:
-                falhas += 1
-                print(f"[Aviso] Não consegui apagar a mensagem de registro de '{e['nome']}': {ex}")
+            except Exception:
+                pass
         reconstruir_hashes(bot.imagens_registradas.values())
-
-    texto = f"✅ A imagem `{alvos[0]['nome']}` foi desbloqueada."
-    if falhas:
-        texto += (
-            f"\n⚠️ Não consegui apagar a mensagem dela no canal `#{NOME_CANAL_REGISTRO}`. "
-            f"Apague manualmente, senão ela volta a ser bloqueada quando o bot reiniciar."
-        )
-    return True, texto
+    return True, f"✅ A imagem `{alvos[0]['nome']}` foi desbloqueada."
 
 def esquecer_registros_apagados(ids):
-    """Se alguém apagar a mensagem de registro direto no canal, a imagem/warn deixa de valer."""
     ids = set(ids)
     mudou = False
     for mid in ids:
@@ -1849,7 +1537,7 @@ def esquecer_registros_apagados(ids):
         bot.warns[uid] = [w for w in bot.warns[uid] if w.get("msg_id") not in ids]
         if not bot.warns[uid]:
             del bot.warns[uid]
-    if bot.banco.msg_id in ids:   # apagaram a mensagem do banco de dados: ele recria no próximo salvamento
+    if bot.banco.msg_id in ids:
         bot.banco.msg_id = None
         bot.banco.sujo = True
 
@@ -1865,8 +1553,8 @@ async def registrar_warn(guild, alvo_id, staff_id, motivo):
         canal = await obter_canal_privado(guild, NOME_CANAL_WARNS, TOPICO_WARNS, criar=True)
         msg = await canal.send(montar_warn(alvo_id, staff_id, quando, motivo), allowed_mentions=discord.AllowedMentions.none())
         msg_id, canal_id = msg.id, canal.id
-    except discord.HTTPException as e:
-        print(f"[Aviso] Não consegui guardar o warn no canal #{NOME_CANAL_WARNS} (ele vale só até o bot reiniciar): {e}")
+    except discord.HTTPException:
+        pass
     warn = {"alvo": alvo_id, "staff": staff_id, "quando": quando, "motivo": motivo, "msg_id": msg_id, "canal_id": canal_id}
     bot.warns[alvo_id].append(warn)
     return warn
@@ -1884,7 +1572,6 @@ async def limpar_warns(uid):
     return len(removidos)
 
 async def escalar_warn(guild, membro, total):
-    """Aplica a punição automática quando a pessoa chega em certa quantidade de warns. Retorna um texto (ou '')."""
     acao = WARN_ESCADA.get(total)
     if not acao:
         return ""
@@ -1892,18 +1579,17 @@ async def escalar_warn(guild, membro, total):
     motivo = f"Escalonamento automático: {total} warns"
     if tipo == "mute":
         ok = await aplicar_mute(guild, membro, bot.user, minutos, motivo, "Mute (Automático - Warns)")
-        return f"\n🔇 Silenciado por {formatar_duracao(minutos)} automaticamente." if ok else "\n⚠️ Não consegui aplicar o mute automático."
+        return f"\n🔇 Silenciado por {formatar_duracao(minutos)} automaticamente." if ok else ""
     if tipo == "kick":
         ok = await executar_expulsao(guild, membro, bot.user, motivo, "Expulsão (Automático - Warns)")
-        return "\n👢 Expulso automaticamente." if ok else "\n⚠️ Não consegui expulsar automaticamente."
+        return "\n👢 Expulso automaticamente." if ok else ""
     if tipo == "ban":
         ok = await executar_banimento(guild, membro, bot.user, motivo, "Ban (Automático - Warns)")
-        return "\n🔨 Banido automaticamente." if ok else "\n⚠️ Não consegui banir automaticamente."
+        return "\n🔨 Banido automaticamente." if ok else ""
     return ""
 
 # ==================== ANTI-NUKE / ANTI-BOT / ANTI-ESCALADA ====================
 async def contar_nuke(guild, autor_id, chave, rotulo, limite, janela, alvo_id=None):
-    """Conta ações perigosas de uma pessoa. Se passar do limite, reage (ban/kick/remover cargos)."""
     agora = time.monotonic()
     fila = bot.nuke_hist[(autor_id, chave)]
     fila.append((agora, alvo_id))
@@ -1911,17 +1597,15 @@ async def contar_nuke(guild, autor_id, chave, rotulo, limite, janela, alvo_id=No
         fila.popleft()
     if len(fila) < limite:
         return
-
     ultimo = bot.nuke_punidos.get(autor_id)
     if ultimo is not None and agora - ultimo < 120:
-        return   # já reagi a essa pessoa agora há pouco
+        return
     bot.nuke_punidos[autor_id] = agora
     alvos = [a for _, a in fila if a]
     fila.clear()
     await reagir_nuke(guild, autor_id, f"{limite}+ {rotulo} em {janela}s", alvos if chave == "ban" else [])
 
 async def contar_acao_staff(guild, staff, chave, alvo_id=None):
-    """Ban/kick feitos PELOS COMANDOS do bot também contam (senão uma conta invadida burlava o anti-nuke usando o /ban)."""
     if eh_confiavel(guild, staff.id):
         return
     regra = NUKE_REGRAS.get(chave)
@@ -1935,7 +1619,6 @@ async def reagir_nuke(guild, autor_id, motivo, desbanir=()):
             membro = await guild.fetch_member(autor_id)
         except discord.HTTPException:
             membro = None
-
     resultado = "o autor não está mais no servidor"
     if membro is not None:
         razao = f"Anti-Nuke: {motivo}"
@@ -1948,9 +1631,7 @@ async def reagir_nuke(guild, autor_id, motivo, desbanir=()):
             resultado = "expulso" if punido else "⚠️ NÃO consegui expulsar"
         if NUKE_ACAO == "remover_cargos" or not punido:
             removidos = await remover_cargos(membro, razao)
-            nomes = ", ".join(r.name for r in removidos) or "nenhum"
-            resultado = f"cargos removidos: {nomes}" if NUKE_ACAO == "remover_cargos" else f"{resultado} • cargos removidos: {nomes}"
-
+            resultado = f"cargos removidos: {', '.join(r.name for r in removidos) or 'nenhum'}"
     desfeitos = 0
     for uid in set(desbanir):
         try:
@@ -1958,13 +1639,11 @@ async def reagir_nuke(guild, autor_id, motivo, desbanir=()):
             desfeitos += 1
         except discord.HTTPException:
             pass
-
     texto = (
         f"👤 **Autor:** <@{autor_id}> (`{autor_id}`)\n"
         f"📄 **O que ele fez:** {motivo}\n"
         f"🛡️ **Resposta:** {resultado}\n"
         + (f"♻️ **Banimentos desfeitos:** {desfeitos}\n" if desbanir else "")
-        + "\nConfira o Registro de Auditoria e reveja canais/cargos/webhooks."
     )
     await enviar_alerta(guild, f"🚨 {NOME_SERVIDOR} - ANTI-NUKE ACIONADO", texto)
     await alertar_dono(guild, f"🚨 {NOME_SERVIDOR}: Anti-Nuke acionado", texto)
@@ -1978,17 +1657,11 @@ async def barrar_bot(entry):
         await guild.kick(discord.Object(id=bot_id), reason="Anti-Bot: adicionado por quem não é de confiança")
         resultado = "expulso"
     except discord.HTTPException:
-        resultado = "⚠️ NÃO consegui expulsar (confira as permissões do bot)"
-    texto = (
-        f"🤖 **Bot:** <@{bot_id}> (`{bot_id}`)\n"
-        f"👤 **Adicionado por:** <@{entry.user_id}>\n"
-        f"🛡️ **Resposta:** {resultado}\n\n"
-        f"Para liberar um bot, coloque o ID dele em BOTS_PERMITIDOS (ou peça ao dono/whitelist para adicionar)."
-    )
+        resultado = "⚠️ NÃO consegui expulsar"
+    texto = f"🤖 **Bot:** <@{bot_id}> (`{bot_id}`)\n👤 **Adicionado por:** <@{entry.user_id}>\n🛡️ **Resposta:** {resultado}"
     await enviar_alerta(guild, f"🤖 {NOME_SERVIDOR} - Bot Barrado", texto)
 
 async def reverter_permissoes_cargo(entry):
-    """Alguém deu administrador/banir/etc. para um cargo? Desfaz."""
     antes = getattr(entry.before, "permissions", None)
     depois = getattr(entry.after, "permissions", None)
     if antes is None or depois is None:
@@ -2001,19 +1674,17 @@ async def reverter_permissoes_cargo(entry):
     if cargo is None:
         return False
     try:
-        await cargo.edit(permissions=antes, reason="Anti-Escalada: permissão perigosa dada por quem não é de confiança")
+        await cargo.edit(permissions=antes, reason="Anti-Escalada")
         resultado = "desfeito"
     except discord.HTTPException:
         resultado = "⚠️ NÃO consegui desfazer"
     await enviar_alerta(
         guild, f"🛑 {NOME_SERVIDOR} - Permissão Perigosa Bloqueada",
-        f"🏷️ **Cargo:** {cargo.mention}\n👤 **Por:** <@{entry.user_id}>\n"
-        f"🔑 **Permissões:** {', '.join(ganhou)}\n🛡️ **Resposta:** {resultado}"
+        f"🏷️ **Cargo:** {cargo.mention}\n👤 **Por:** <@{entry.user_id}>\n🔑 **Permissões:** {', '.join(ganhou)}\n🛡️ **Resposta:** {resultado}"
     )
     return True
 
 async def reverter_cargo_dado(entry):
-    """Alguém deu um cargo com permissão perigosa a um membro? Tira de volta."""
     adicionados = [r for r in (getattr(entry.after, "roles", None) or []) if isinstance(r, discord.Role)]
     perigosos = [r for r in adicionados if any(getattr(r.permissions, p, False) for p in PERMS_PERIGOSAS)]
     if not perigosos:
@@ -2023,15 +1694,13 @@ async def reverter_cargo_dado(entry):
     if alvo is None:
         return False
     try:
-        await alvo.remove_roles(*perigosos, reason="Anti-Escalada: cargo perigoso dado por quem não é de confiança")
+        await alvo.remove_roles(*perigosos, reason="Anti-Escalada")
         resultado = "removido"
     except discord.HTTPException:
         resultado = "⚠️ NÃO consegui remover"
     await enviar_alerta(
         guild, f"🛑 {NOME_SERVIDOR} - Cargo Perigoso Bloqueado",
-        f"🎯 **Membro:** {alvo.mention}\n🏷️ **Cargo(s):** {', '.join(r.mention for r in perigosos)}\n"
-        f"👤 **Dado por:** <@{entry.user_id}>\n🛡️ **Resposta:** {resultado}\n\n"
-        f"Se isso era legítimo, o dono ou alguém da whitelist precisa dar o cargo."
+        f"🎯 **Membro:** {alvo.mention}\n🏷️ **Cargo(s):** {', '.join(r.mention for r in perigosos)}\n👤 **Dado por:** <@{entry.user_id}>\n🛡️ **Resposta:** {resultado}"
     )
     return True
 
@@ -2041,35 +1710,26 @@ async def antinuke(entry):
     if not autor_id or eh_confiavel(guild, autor_id):
         return
     acao = entry.action
-    chave = acao.name
-
     if acao is discord.AuditLogAction.bot_add:
         if BLOQUEAR_BOTS_NAO_AUTORIZADOS:
             await barrar_bot(entry)
         return
-
     if PROTEGER_CARGOS_PERIGOSOS and acao in (discord.AuditLogAction.role_update, discord.AuditLogAction.member_role_update):
-        if acao is discord.AuditLogAction.role_update:
-            revertido = await reverter_permissoes_cargo(entry)
-        else:
-            revertido = await reverter_cargo_dado(entry)
+        revertido = await reverter_permissoes_cargo(entry) if acao is discord.AuditLogAction.role_update else await reverter_cargo_dado(entry)
         if revertido:
             regra = NUKE_REGRAS["perm_perigosa"]
             await contar_nuke(guild, autor_id, "perm_perigosa", regra[0], regra[1], regra[2])
         return
-
-    regra = NUKE_REGRAS.get(chave)
+    regra = NUKE_REGRAS.get(acao.name)
     if regra:
-        await contar_nuke(guild, autor_id, chave, regra[0], regra[1], regra[2], entry.target_id)
+        await contar_nuke(guild, autor_id, acao.name, regra[0], regra[1], regra[2], entry.target_id)
 
-# Punições feitas à mão pela staff (botão direito/painel do Discord) também entram no log de punições
 async def log_manual(entry):
     if entry.user_id is None or entry.user_id == bot.user.id:
-        return   # as punições do próprio bot já são logadas na hora
+        return
     acao = entry.action
     motivo = entry.reason or "Nenhum motivo inserido."
     tipo = "ban"
-
     if acao is discord.AuditLogAction.ban:
         titulo = "Banimento (Painel/Botão Direito)"
     elif acao is discord.AuditLogAction.unban:
@@ -2082,25 +1742,17 @@ async def log_manual(entry):
         agora = discord.utils.utcnow()
         if depois is not None and depois > agora:
             minutos = max(1, round((depois - agora).total_seconds() / 60))
-            titulo = f"Mute ({formatar_duracao(minutos)} - Discord)"
-            tipo = "mute"
-            if not entry.reason:
-                motivo = "Aplicado via painel/botão direito."
+            titulo, tipo = f"Mute ({formatar_duracao(minutos)} - Discord)", "mute"
         elif antes is not None and antes > agora and depois is None:
-            titulo = "Desmutado (Discord)"
-            tipo = "mute"
-            if not entry.reason:
-                motivo = "Removido via painel/botão direito."
+            titulo, tipo = "Desmutado (Discord)", "mute"
         else:
             return
     else:
         return
-
     staff = entry.user or await buscar_usuario(entry.user_id)
     alvo = entry.target if isinstance(entry.target, (discord.Member, discord.User)) else await buscar_usuario(entry.target_id)
-    if alvo is None or staff is None:
-        return
-    await log_punicao(entry.guild, alvo, staff, titulo, motivo, tipo=tipo)
+    if alvo and staff:
+        await log_punicao(entry.guild, alvo, staff, titulo, motivo, tipo=tipo)
 
 # ==================== ANTI-RAID ====================
 async def barrar_entrada(membro, motivo):
@@ -2116,29 +1768,22 @@ async def barrar_entrada(membro, motivo):
         return False
 
 async def ativar_raid(guild, motivo, por=None):
-    """Liga o modo raid: barra quem entrou na rajada e barra tudo que entrar durante a duração."""
     fim = time.monotonic() + RAID_DURACAO_MIN * 60
     if raid_ativo():
-        bot.raid_ate = fim   # já estava ligado: só renova o tempo
+        bot.raid_ate = fim
         return False
     bot.raid_ate = fim
     bot.raid_expulsos = 0
-
     ids = [uid for _, uid in bot.entradas_recentes]
     bot.entradas_recentes.clear()
-    alvos = [guild.get_member(uid) for uid in ids]
-    alvos = [m for m in alvos if m is not None and not eh_staff(m)]
+    alvos = [m for m in (guild.get_member(uid) for uid in ids) if m and not eh_staff(m)]
     resultados = await asyncio.gather(*(barrar_entrada(m, "Anti-Raid: rajada de entradas") for m in alvos))
-    barrados = sum(1 for r in resultados if r)
-    bot.raid_expulsos += barrados
-
+    bot.raid_expulsos += sum(1 for r in resultados if r)
     texto = (
         f"📄 **Motivo:** {motivo}\n"
         f"👮 **Ativado por:** {por.mention if por else 'detecção automática'}\n"
-        f"🧹 **Contas barradas agora:** {barrados}\n"
-        f"⏱️ **Duração:** {RAID_DURACAO_MIN} min\n"
-        f"⚙️ **Ação:** {'banimento' if RAID_ACAO == 'ban' else 'expulsão'} de quem tentar entrar\n\n"
-        f"Para encerrar antes, use `/raid desligar`."
+        f"🧹 **Contas barradas agora:** {bot.raid_expulsos}\n"
+        f"⏱️ **Duração:** {RAID_DURACAO_MIN} min"
     )
     await enviar_alerta(guild, f"🚨 {NOME_SERVIDOR} - MODO ANTI-RAID ATIVADO", texto)
     await alertar_dono(guild, f"🚨 {NOME_SERVIDOR}: modo anti-raid ativado", texto)
@@ -2148,53 +1793,35 @@ async def desativar_raid(guild, por=None):
     if not bot.raid_ate:
         return False
     bot.raid_ate = 0.0
-    total = bot.raid_expulsos
     await enviar_alerta(
         guild, f"✅ {NOME_SERVIDOR} - Modo Anti-Raid Encerrado",
-        f"👮 **Encerrado por:** {por.mention if por else 'tempo esgotado'}\n"
-        f"🧹 **Contas barradas durante o modo:** {total}"
+        f"👮 **Encerrado por:** {por.mention if por else 'tempo esgotado'}\n🧹 **Contas barradas:** {bot.raid_expulsos}"
     )
     return True
 
 async def tratar_entrada(membro):
-    """Confere quem entrou. Devolve True se o membro foi barrado (raid ou conta nova demais), para pular as boas-vindas."""
     guild = membro.guild
     if membro.bot or eh_confiavel(guild, membro.id):
         return False
     agora = time.monotonic()
-
-    # 1) Modo raid ligado: ninguém novo entra
     if raid_ativo():
         if await barrar_entrada(membro, "Anti-Raid: servidor em modo de proteção"):
             bot.raid_expulsos += 1
             return True
         return False
-
-    # 2) Rajada de entradas?
     bot.entradas_recentes.append((agora, membro.id))
     while bot.entradas_recentes and agora - bot.entradas_recentes[0][0] > RAID_JANELA_SEG:
         bot.entradas_recentes.popleft()
     if len(bot.entradas_recentes) >= RAID_ENTRADAS:
         await ativar_raid(guild, f"{len(bot.entradas_recentes)} entradas em {RAID_JANELA_SEG}s")
         return True
-
-    # 3) Conta nova demais
-    if IDADE_MINIMA_CONTA_DIAS:
-        idade = (discord.utils.utcnow() - membro.created_at).days
-        if idade < IDADE_MINIMA_CONTA_DIAS:
-            try:
-                await membro.send(
-                    f"**{NOME_SERVIDOR}** — sua conta é muito nova para entrar agora. "
-                    f"Volte quando ela tiver pelo menos {IDADE_MINIMA_CONTA_DIAS} dia(s)."
-                )
-            except Exception:
-                pass
-            bot.silenciar_saida.add(membro.id)
-            try:
-                await membro.kick(reason=f"Anti-Raid: conta com menos de {IDADE_MINIMA_CONTA_DIAS} dia(s)")
-                return True
-            except discord.HTTPException:
-                bot.silenciar_saida.discard(membro.id)
+    if IDADE_MINIMA_CONTA_DIAS and (discord.utils.utcnow() - membro.created_at).days < IDADE_MINIMA_CONTA_DIAS:
+        bot.silenciar_saida.add(membro.id)
+        try:
+            await membro.kick(reason=f"Anti-Raid: conta com menos de {IDADE_MINIMA_CONTA_DIAS} dia(s)")
+            return True
+        except discord.HTTPException:
+            bot.silenciar_saida.discard(membro.id)
     return False
 
 # ==================== LOCKDOWN ====================
@@ -2214,8 +1841,8 @@ async def travar_canais(guild, canais, motivo):
                     setattr(ow, p, False)
                 await canal.set_permissions(cargo, overwrite=ow, reason=motivo[:480])
                 travados.add(canal.id)
-            except discord.HTTPException as e:
-                print(f"[Aviso] Não consegui travar #{getattr(canal, 'name', canal.id)}: {e}")
+            except discord.HTTPException:
+                pass
     return len(travados)
 
 async def destravar_canais(guild, canais=None):
@@ -2233,14 +1860,11 @@ async def destravar_canais(guild, canais=None):
             ow = canal.overwrites_for(cargo)
             for p, valor in antes.items():
                 setattr(ow, p, valor)
-            if ow.is_empty():
-                await canal.set_permissions(cargo, overwrite=None, reason="Fim do lockdown")
-            else:
-                await canal.set_permissions(cargo, overwrite=ow, reason="Fim do lockdown")
+            await canal.set_permissions(cargo, overwrite=None if ow.is_empty() else ow, reason="Fim do lockdown")
             bot.lock_estado.pop((canal_id, cargo_id), None)
             destravados.add(canal_id)
-        except discord.HTTPException as e:
-            print(f"[Aviso] Não consegui destravar #{getattr(canal, 'name', canal_id)}: {e}")
+        except discord.HTTPException:
+            pass
     return len(destravados)
 
 # ==================== AUTOMOD / ANTI-SPAM ====================
@@ -2253,15 +1877,9 @@ def somar_pontos(uid, pontos):
     return sum(p for _, p in fila)
 
 async def tratar_infracao(message, motivo, pontos, refs=None, mute_minutos=0):
-    """
-    Apaga o que for preciso, soma pontos e pune: aviso -> mute 10min -> 1h -> 1 dia (escada de pontos).
-    Spam passa mute_minutos=MUTE_SPAM_MIN e leva o mute direto (4 horas), sem esperar acumular pontos.
-    (Não escreve mais em canal de log do automod; o mute continua indo para o #logs-mute.)
-    """
     guild, membro = message.guild, message.author
     refs = refs or [(message.channel.id, message.id)]
-
-    if membro.id in bot.punindo:   # outra mensagem dele já está sendo tratada: só apaga essa
+    if membro.id in bot.punindo:
         await apagar_mensagens(guild, refs)
         return
     bot.punindo.add(membro.id)
@@ -2286,7 +1904,6 @@ def conteudo_para_duplicata(message):
     return ""
 
 def checar_spam(message):
-    """Registra a mensagem no histórico da pessoa e diz se virou spam. Retorna (motivo, pontos, mensagens_para_apagar) ou None."""
     uid = message.author.id
     agora = time.monotonic()
     chave = conteudo_para_duplicata(message)
@@ -2294,10 +1911,8 @@ def checar_spam(message):
     fila.append((agora, message.channel.id, message.id, chave))
     while fila and agora - fila[0][0] > SPAM_JANELA_MAX:
         fila.popleft()
-
     def refs(itens):
         return [(c, m) for _, c, m, _ in itens]
-
     if chave:
         iguais = [x for x in fila if x[3] == chave and agora - x[0] <= SPAM_DUP_JANELA_SEG]
         if len({x[1] for x in iguais}) >= SPAM_CANAIS:
@@ -2306,7 +1921,6 @@ def checar_spam(message):
         if len(iguais) >= SPAM_DUPLICADAS:
             fila.clear()
             return "mensagens repetidas", PONTOS["repetida"], refs(iguais)
-
     recentes = [x for x in fila if agora - x[0] <= SPAM_JANELA_SEG]
     if len(recentes) >= SPAM_MENSAGENS:
         fila.clear()
@@ -2314,7 +1928,6 @@ def checar_spam(message):
     return None
 
 async def filtro_golpes(message):
-    """Mensagem de golpe/fake ou link falso = ban (ou kick, se GOLPE_ACAO = "kick"). Staff não é punida: só tem a mensagem apagada."""
     texto = message.content or ""
     termo = achar_na_lista(texto, TERMOS_BAN_C)
     link = None if termo else achar_link_golpe(texto)
@@ -2325,83 +1938,59 @@ async def filtro_golpes(message):
         await message.delete()
     except discord.HTTPException:
         pass
-    if termo:
-        motivo = f"Tentativa de golpe (Mensagem Fake): `{termo}`"
-    else:
-        motivo = f"Tentativa de golpe (link falso): `{link}`"
+    motivo = f"Tentativa de golpe (Mensagem Fake): `{termo}`" if termo else f"Tentativa de golpe (link falso): `{link}`"
     if STAFF_ISENTA_DE_TUDO and eh_staff(message.author):
-        # Staff NÃO é punida. Se a conta foi invadida, o golpe não fica no chat: só apaga (e avisa no console).
-        print(f"[Aviso] Golpe apagado de um membro da staff ({message.author}). Confira se a conta foi invadida.")
         return True
     if GOLPE_ACAO == "kick":
         await executar_expulsao(message.guild, message.author, bot.user, motivo, "Expulsão (Automático)", prova_texto=texto)
     else:
-        await executar_banimento(
-            message.guild, message.author, bot.user, motivo, "Ban (Automático)",
-            apagar_segundos=3600, prova_texto=texto
-        )
+        await executar_banimento(message.guild, message.author, bot.user, motivo, "Ban (Automático)", apagar_segundos=3600, prova_texto=texto)
     return True
 
 async def automod(message, editada=False):
-    """Convites, menção em massa, palavrões, links de novatos, spam e formatação abusiva. True = mensagem tratada."""
     membro = message.author
     if STAFF_ISENTA_DO_AUTOMOD and eh_staff(membro):
         return False
     texto = message.content or ""
-
-    # 1) Convites de outros servidores
     if texto and achar_convite(texto):
         await tratar_infracao(message, "divulgação de convite de servidor", PONTOS["convite"])
         return True
-
-    # 2) Menção em massa
     mencoes = len({u.id for u in message.mentions}) + len(message.role_mentions)
     if mencoes >= MAX_MENCOES:
         await tratar_infracao(message, f"menção em massa ({mencoes} menções)", PONTOS["mencoes"])
         return True
-
-    # 3) Palavrões / xingamentos (só palavra INTEIRA)
     if texto and achar_na_lista(texto, PALAVROES_C):
         await tratar_infracao(message, "linguagem imprópria", PONTOS["palavrao"])
         return True
-
-    # 4) Links para quem acabou de entrar
     if texto and NOVATO_SEM_LINKS_MIN and eh_novato(membro):
         if any(not dominio_permitido(u) for u in URL_REGEX.findall(texto)):
             await tratar_infracao(message, "links bloqueados para quem acabou de entrar", PONTOS["link_novato"])
             return True
-
-    # 5) Spam (só em mensagem nova, não em edição) -> mute direto de MUTE_SPAM_MIN (4 horas)
     if not editada:
         achado = checar_spam(message)
         if achado:
             motivo, pontos, refs = achado
             await tratar_infracao(message, motivo, pontos, refs, mute_minutos=MUTE_SPAM_MIN)
             return True
-
-    # 6) Formatação abusiva
     motivo = achar_formatacao_abusiva(texto)
     if motivo:
         await tratar_infracao(message, motivo, PONTOS["formatacao"])
         return True
     return False
 
-# ==================== VERIFICAÇÃO DE IMAGENS NO CHAT (IDÊNTICA OU MUITO PARECIDA) ====================
+# ==================== VERIFICAÇÃO DE IMAGENS ====================
 async def baixar_imagem(url, anexo=None):
-    """Baixa a imagem SEM travar o bot (o requests.get antigo congelava o bot inteiro durante o download)."""
     if anexo is not None:
         if anexo.size and anexo.size > LIMITE_DOWNLOAD:
             return None
         try:
             return await anexo.read()
         except Exception:
-            pass  # se falhar, tenta pelo link abaixo
+            pass
     try:
         timeout = aiohttp.ClientTimeout(total=15)
         async with bot.sessao_http.get(url, headers=HEADERS_NAVEGADOR, timeout=timeout) as resp:
-            if resp.status != 200:
-                return None
-            if resp.content_length and resp.content_length > LIMITE_DOWNLOAD:
+            if resp.status != 200 or (resp.content_length and resp.content_length > LIMITE_DOWNLOAD):
                 return None
             dados = bytearray()
             async for pedaco in resp.content.iter_chunked(65536):
@@ -2414,52 +2003,44 @@ async def baixar_imagem(url, anexo=None):
 
 async def checar_imagens_proibidas(message, so_embeds=False):
     autor, guild = message.author, message.guild
+    if STAFF_ISENTA_DE_TUDO and eh_staff(autor):
+        return False
     fontes = coletar_fontes_imagem(message, so_embeds)
-    if not fontes:
+    if not fontes or (not HASHES_REGISTRADOS and not HASHES_FIXOS):
         return False
-    print(f"[TESTE] {len(fontes)} imagem(ns) de {autor}. Bloqueadas na memória: "
-          f"{len(HASHES_REGISTRADOS) + len(HASHES_FIXOS)}")
-    if not HASHES_REGISTRADOS and not HASHES_FIXOS:
-        return False
-
     for url, nome, anexo in fontes:
         dados = await baixar_imagem(url, anexo)
         if not dados:
-            print("[TESTE] Falhou ao baixar a imagem.")
             continue
         try:
-            _, achado, menor = await asyncio.get_running_loop().run_in_executor(None, avaliar_imagem, dados)
-        except Exception as e:
-            print(f"[TESTE] Erro ao analisar: {e!r}")
+            _, achado, _ = await asyncio.get_running_loop().run_in_executor(None, avaliar_imagem, dados)
+        except Exception:
             continue
         if not achado:
-            print(f"[TESTE] Não reconheceu. Mais próxima: {menor}")
             continue
-
-        print(f"[TESTE] Reconheceu. Cargo mais alto de quem enviou: {autor.top_role.name} | "
-              f"do bot: {guild.me.top_role.name} | bot pode punir: {bot_pode_punir(guild, autor)}")
         marcar_ignorar(message.id)
         try:
             await message.delete()
-        except discord.HTTPException as e:
-            print(f"[TESTE] Não consegui apagar: {e!r}")
-        ok = await executar_expulsao(guild, autor, bot.user, "Envio de imagem proibida.",
-                                     "Expulsão (Automático)", prova_url=url,
-                                     prova_arquivo=(dados, nome_seguro(nome)))
-        print(f"[TESTE] Kick funcionou: {ok}")
+        except discord.HTTPException:
+            pass
+        if IMAGEM_ACAO == "ban":
+            await executar_banimento(guild, autor, bot.user, "Envio de imagem proibida.", "Ban (Automático)",
+                                     prova_url=url, prova_arquivo=(dados, nome_seguro(nome)))
+        elif IMAGEM_ACAO == "kick":
+            await executar_expulsao(guild, autor, bot.user, "Envio de imagem proibida.", "Expulsão (Automático)",
+                                    prova_url=url, prova_arquivo=(dados, nome_seguro(nome)))
         return True
     return False
 
-# ==================== QUEM CONVIDOU (rastreio de convites) ====================
+# ==================== CONVITES ====================
 async def atualizar_cache_convites(guild):
     try:
         convites = await guild.invites()
     except discord.HTTPException:
-        return   # sem a permissão "Gerenciar Servidor": o bot só não mostra quem convidou
+        return
     bot.convites = {c.code: (c.uses or 0) for c in convites}
 
 async def descobrir_convite(guild):
-    """Descobre qual convite foi usado comparando os usos de antes e de depois. Devolve um dict ou None."""
     antigo = dict(bot.convites)
     try:
         atuais = await guild.invites()
@@ -2470,28 +2051,21 @@ async def descobrir_convite(guild):
         if (c.uses or 0) > antigo.get(c.code, 0):
             return {"codigo": c.code, "autor": c.inviter, "usos": c.uses}
     sumidos = [codigo for codigo in antigo if codigo not in bot.convites]
-    if len(sumidos) == 1:   # convite de uso único que se apagou sozinho
+    if len(sumidos) == 1:
         return {"codigo": sumidos[0], "autor": None, "usos": None}
     return None
 
-# ==================== BOAS-VINDAS (estilo Loritta) ====================
+# ==================== BOAS-VINDAS / DESPEDIDA ====================
 def mencao_canal(guild, id_config, nomes):
-    """Menção do canal (pelo ID da config ou pelo nome). Devolve None se não achar."""
     canal = achar_canal_texto(guild, id_config, nomes, publico=True)
     return canal.mention if canal else None
 
 def aplicar_modelo(modelo, membro, extra=None, pular_se_faltar_canal=False):
-    """
-    Troca {mention}, {nome}, {servidor}, {membros}, {geral}, {regras}, {videos}, {tickets}, {booster}... pelos valores de verdade.
-    Se o canal de um {placeholder} não for encontrado: com pular_se_faltar_canal=True devolve None (a linha some);
-    senão escreve o nome simples (#regras).
-    """
     guild = membro.guild
     canais = {
         "{geral}": (CANAL_GERAL, ("geral",), "#geral"),
         "{regras}": (CANAL_REGRAS, ("regras",), "#regras"),
         "{videos}": (CANAL_VIDEOS, ("videos", "vídeos"), "#videos"),
-        "{tickets}": (CANAL_TICKETS, ("ticket", "atendimento", "suporte"), "#tickets"),
         "{booster}": (CANAL_BOOSTER, ("booster", "boost"), "#booster"),
     }
     for chave, (id_config, nomes, padrao) in canais.items():
@@ -2517,7 +2091,6 @@ def aplicar_modelo(modelo, membro, extra=None, pular_se_faltar_canal=False):
     return modelo
 
 def montar_texto_boas_vindas(membro, extra=None):
-    """Junta as linhas de BOAS_VINDAS_LINHAS (uma linha em branco entre elas). Linha cujo canal não existe é pulada."""
     linhas = []
     for linha in BOAS_VINDAS_LINHAS:
         if linha and linha.strip():
@@ -2533,12 +2106,11 @@ def _fonte(tamanho):
         except Exception:
             continue
     try:
-        return ImageFont.load_default(tamanho)   # Pillow 10.1+
+        return ImageFont.load_default(tamanho)
     except Exception:
         return ImageFont.load_default()
 
 def _caber(draw, texto, fonte, largura_max):
-    """Corta o texto (com …) até caber na largura."""
     if draw.textlength(texto, font=fonte) <= largura_max:
         return texto
     while len(texto) > 1 and draw.textlength(texto + "…", font=fonte) > largura_max:
@@ -2546,27 +2118,23 @@ def _caber(draw, texto, fonte, largura_max):
     return texto + "…"
 
 def desenhar_cartao(avatar_bytes, titulo, nome, linha_final):
-    """Desenha o cartão de boas-vindas (PNG 900x300) com a foto do membro. Roda numa thread separada."""
     largura, altura, tam = 900, 300, 200
     r0, g0, b0 = (COR >> 16) & 255, (COR >> 8) & 255, COR & 255
     degrade = Image.new("RGB", (largura, 1))
     for x in range(largura):
-        k = max(0.0, 1.0 - (x / largura) * 1.3)   # vermelho forte na esquerda, escurecendo para a direita
+        k = max(0.0, 1.0 - (x / largura) * 1.3)
         degrade.putpixel((x, 0), (int(16 + (r0 - 16) * k), int(16 + (g0 - 16) * k), int(20 + (b0 - 20) * k)))
     fundo = degrade.resize((largura, altura))
-
     x0, y0 = 50, (altura - tam) // 2
     avatar = Image.open(BytesIO(avatar_bytes)).convert("RGBA").resize((tam, tam))
     mascara = Image.new("L", (tam, tam), 0)
     ImageDraw.Draw(mascara).ellipse((0, 0, tam - 1, tam - 1), fill=255)
     anel = Image.new("L", (tam + 16, tam + 16), 0)
     ImageDraw.Draw(anel).ellipse((0, 0, tam + 15, tam + 15), fill=255)
-    fundo.paste((255, 255, 255), (x0 - 8, y0 - 8), anel)   # borda branca redonda
+    fundo.paste((255, 255, 255), (x0 - 8, y0 - 8), anel)
     fundo.paste(avatar, (x0, y0), mascara)
-
     draw = ImageDraw.Draw(fundo)
-    tx = x0 + tam + 50
-    maxw = largura - tx - 30
+    tx, maxw = x0 + tam + 50, largura - (x0 + tam + 50) - 30
     grande, media, pequena = _fonte(52), _fonte(36), _fonte(24)
     draw.text((tx, 60), _caber(draw, titulo, grande, maxw), font=grande, fill=(255, 255, 255))
     draw.text((tx, 135), _caber(draw, nome, media, maxw), font=media, fill=(255, 255, 255))
@@ -2576,20 +2144,15 @@ def desenhar_cartao(avatar_bytes, titulo, nome, linha_final):
     return saida.getvalue()
 
 async def boas_vindas(membro, convite=None):
-    """Mensagem de boas-vindas que MARCA o membro, com embed, cartão com a foto e quem convidou."""
     if not BOAS_VINDAS_ATIVADO or membro.bot:
         return
     guild = membro.guild
-    extra = {}
-    if convite and convite.get("autor"):
-        extra["{convidado_por}"] = convite["autor"].mention
-
+    extra = {"{convidado_por}": convite["autor"].mention} if convite and convite.get("autor") else {}
     if BOAS_VINDAS_DM:
         try:
             await membro.send(cortar(aplicar_modelo(BOAS_VINDAS_DM, membro, extra), 1900))
         except Exception:
             pass
-
     canal = achar_canal_texto(guild, CANAL_BOAS_VINDAS, ("boas-vindas", "bem-vindo", "welcome"), publico=True) or guild.system_channel
     if canal is None:
         return
@@ -2605,7 +2168,6 @@ async def boas_vindas(membro, convite=None):
     if convite and convite.get("autor"):
         embed.add_field(name="📩 Convidado por", value=convite["autor"].mention, inline=True)
     embed.set_footer(text=f"{guild.name} • {NOME_SERVIDOR}", icon_url=guild.icon.url if guild.icon else None)
-
     arquivo = None
     if BOAS_VINDAS_BANNER:
         embed.set_image(url=BOAS_VINDAS_BANNER)
@@ -2618,25 +2180,17 @@ async def boas_vindas(membro, convite=None):
             )
             arquivo = discord.File(BytesIO(png), filename="boas-vindas.png")
             embed.set_image(url="attachment://boas-vindas.png")
-        except Exception as e:
-            print(f"[Aviso] Não consegui desenhar o cartão de boas-vindas (mando só o embed): {e!r}")
+        except Exception:
             arquivo = None
-
     conteudo = aplicar_modelo(BOAS_VINDAS_CONTEUDO, membro, extra) if BOAS_VINDAS_MARCAR else None
     try:
-        msg = await canal.send(content=conteudo, embed=embed, file=arquivo,
-                               allowed_mentions=discord.AllowedMentions(users=[membro]))
-    except discord.HTTPException as e:
-        print(f"[Aviso] Não consegui enviar a mensagem de boas-vindas em #{canal.name}: {e}")
-        return
-    if BOAS_VINDAS_APAGAR_SEG:
-        try:
+        msg = await canal.send(content=conteudo, embed=embed, file=arquivo, allowed_mentions=discord.AllowedMentions(users=[membro]))
+        if BOAS_VINDAS_APAGAR_SEG:
             await msg.delete(delay=BOAS_VINDAS_APAGAR_SEG)
-        except discord.HTTPException:
-            pass
+    except discord.HTTPException:
+        pass
 
 async def despedida(membro):
-    """Aviso de que alguém saiu (não avisa se a pessoa foi banida/expulsa pelo bot)."""
     if not BOAS_VINDAS_ATIVADO or membro.bot:
         return
     if membro.id in bot.silenciar_saida:
@@ -2648,10 +2202,10 @@ async def despedida(membro):
         return
     await asyncio.sleep(2)
     try:
-        await guild.fetch_ban(membro)   # foi banido? então não manda "saiu"
+        await guild.fetch_ban(membro)
         return
     except discord.HTTPException:
-        pass                            # NotFound = não está banido (saiu mesmo)
+        pass
     try:
         await canal.send(aplicar_modelo(SAIDA_TEXTO, membro), allowed_mentions=discord.AllowedMentions.none())
     except discord.HTTPException:
@@ -2662,81 +2216,68 @@ async def dar_cargo_automatico(membro):
     if not cargo_id:
         return
     cargo = membro.guild.get_role(cargo_id)
-    if cargo is None or not cargo_seguro(membro.guild, cargo):
-        print("[Aviso] Cargo automático ignorado: ele não existe, está acima do cargo do bot ou tem permissão perigosa.")
-        return
-    try:
-        await membro.add_roles(cargo, reason="Cargo automático de entrada")
-    except discord.HTTPException as e:
-        print(f"[Aviso] Não consegui dar o cargo automático a {membro}: {e}")
+    if cargo and cargo_seguro(membro.guild, cargo):
+        try:
+            await membro.add_roles(cargo, reason="Cargo automático de entrada")
+        except discord.HTTPException:
+            pass
 
-# ==================== CARGOS PERSISTENTES (voltam quando a pessoa sai e entra de novo) ====================
-def cargos_a_guardar(membro):
-    """IDs dos cargos do membro que o bot devolve se ele sair e voltar."""
-    guild = membro.guild
-    sem_voltar = {CARGO_BOOSTER, CARGO_BOOSTER_RESGATE}   # cargos de booster dependem de continuar impulsionando
-    ids = []
-    for cargo in membro.roles:
-        if cargo.is_default() or cargo.managed:
-            continue
-        if cargo.id not in CARGOS_PERSISTENTES and (not PERSISTIR_TODOS_OS_CARGOS or cargo.id in sem_voltar):
-            continue
-        if cargo_seguro(guild, cargo):   # o bot consegue dar o cargo e ele não tem permissão perigosa
-            ids.append(cargo.id)
-    return ids
-
+# ==================== CARGOS FIXOS ====================
 def guardar_cargos_do_membro(membro):
-    """Quando alguém SAI: anota os cargos dele para devolver se ele voltar."""
     if membro.bot or not bot.banco_carregado:
         return
     salvos = bot.banco.dados["cargos_salvos"]
     limite = time.time() - CARGOS_SALVOS_VALIDADE_DIAS * 86400
-    for uid in [u for u, d in salvos.items() if d.get("quando", 0) < limite]:   # esquece os registros velhos
+    for uid in [u for u, d in salvos.items() if d.get("quando", 0) < limite]:
         del salvos[uid]
         bot.banco.sujo = True
-    ids = cargos_a_guardar(membro)
+    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
+    antigos = salvos.get(str(membro.id), {}).get("cargos", [])
+    atuais = [c.id for c in membro.roles]
+    ids = [i for i in set(antigos + atuais) if i in fixos]
     if ids:
         salvos[str(membro.id)] = {"cargos": ids, "quando": int(time.time())}
         bot.banco.sujo = True
-    elif salvos.pop(str(membro.id), None) is not None:
-        bot.banco.sujo = True
 
 async def restaurar_cargos(membro):
-    """Quando alguém ENTRA: devolve os cargos que ele tinha quando saiu."""
     if membro.bot or not bot.banco_carregado:
         return
     salvos = bot.banco.dados["cargos_salvos"]
     registro = salvos.get(str(membro.id))
     if not registro:
         return
-    guild = membro.guild
     if time.time() - registro.get("quando", 0) > CARGOS_SALVOS_VALIDADE_DIAS * 86400:
-        salvos.pop(str(membro.id), None)
+        del salvos[str(membro.id)]
         bot.banco.sujo = True
         return
-    cargos = [c for c in (guild.get_role(i) for i in registro.get("cargos", []))
-              if c is not None and c not in membro.roles and cargo_seguro(guild, c)]
-    if cargos:
+    guild = membro.guild
+    fixos = set(bot.banco.dados.setdefault("cargos_fixos", []))
+    desejados = [c for c in (guild.get_role(i) for i in registro["cargos"] if i in fixos) if c]
+    dar = [c for c in desejados if cargo_seguro(guild, c)]
+    if dar:
         try:
-            await membro.add_roles(*cargos, reason="Cargos persistentes: devolvidos porque a pessoa voltou ao servidor")
-        except discord.HTTPException as e:
-            print(f"[Aviso] Não consegui devolver os cargos a {membro}: {e}")
-            return   # mantém o registro para tentar de novo se ela sair e entrar outra vez
-    salvos.pop(str(membro.id), None)
+            await membro.add_roles(*dar, reason="Cargo fixo: a pessoa voltou ao servidor")
+        except discord.HTTPException:
+            return
+    faltou = [c.id for c in desejados if c not in dar]
+    if faltou:
+        registro["cargos"] = faltou
+    else:
+        del salvos[str(membro.id)]
     bot.banco.sujo = True
-    if cargos:
+    if dar:
         await enviar_log(guild, "membros", "♻️ Cargos devolvidos",
-                         f"{membro.mention} voltou ao servidor e recebeu de volta: " + ", ".join(c.mention for c in cargos),
+                         f"{membro.mention} recebeu de volta: " + ", ".join(c.mention for c in dar),
                          cor=COR_VERDE, usuario=membro)
 
 @comando(name="cargos_salvos", description="Vê (ou apaga) os cargos guardados de alguém que saiu do servidor.")
-@app_commands.describe(usuario_id="ID de quem saiu", apagar="Esquecer os cargos guardados dessa pessoa (ela volta sem nada)")
+@app_commands.describe(usuario_id="ID de quem saiu", apagar="Esquecer os cargos guardados dessa pessoa")
 @exige(manage_roles=True)
 async def cargos_salvos_slash(interaction: discord.Interaction, usuario_id: str, apagar: bool = False):
     try:
         uid = int(usuario_id.strip().strip("<@!>"))
     except ValueError:
-        await interaction.response.send_message("❌ ID inválido. Cole só os números do ID.", ephemeral=True)
+        await interaction.response.send_message("❌ ID inválido.", ephemeral=True)
         return
     salvos = bot.banco.dados["cargos_salvos"]
     registro = salvos.get(str(uid))
@@ -2747,17 +2288,15 @@ async def cargos_salvos_slash(interaction: discord.Interaction, usuario_id: str,
     if apagar:
         del salvos[str(uid)]
         bot.banco.sujo = True
-        texto = f"🧹 Esqueci os cargos guardados de `{uid}` ({lista}). Se ela voltar, não recebe nada."
+        texto = f"🧹 Esqueci os cargos guardados de `{uid}` ({lista})."
     else:
-        texto = (f"🔁 Cargos guardados de `{uid}`: {lista}\n"
-                 f"Guardados em <t:{registro.get('quando', 0)}:f>. Use `apagar: True` para esquecer.")
+        texto = f"🔁 Cargos guardados de `{uid}`: {lista}\nGuardados em <t:{registro.get('quando', 0)}:f>."
     await interaction.response.send_message(texto, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-# ==================== PERFIL (nome/apelido impróprio -> apelido padrão) ====================
-PERFIL_CD = {}   # id -> quando foi checado (evita checar duas vezes seguidas)
+# ==================== PERFIL ====================
+PERFIL_CD = {}
 
 def problema_no_nome(nome):
-    """Devolve o motivo se o nome tem convite, golpe ou palavrão (senão None)."""
     if not nome:
         return None
     if achar_convite(nome):
@@ -2769,7 +2308,6 @@ def problema_no_nome(nome):
     return None
 
 async def checar_perfil(membro):
-    """Nome/apelido impróprio? Troca o apelido por NICK_PADRAO. True = mexeu."""
     if membro.bot or membro.id == membro.guild.owner_id or (STAFF_ISENTA_DO_AUTOMOD and eh_staff(membro)):
         return False
     agora = time.monotonic()
@@ -2778,17 +2316,16 @@ async def checar_perfil(membro):
     if len(PERFIL_CD) > 2000:
         PERFIL_CD.clear()
     PERFIL_CD[membro.id] = agora
-
     motivo = problema_no_nome(membro.display_name)
     if not motivo:
         return False
     try:
         await membro.edit(nick=NICK_PADRAO, reason=f"Automod: {motivo}")
     except discord.HTTPException:
-        return False   # sem permissão (cargo da pessoa acima do cargo do bot?)
+        return False
     return True
 
-# ==================== BOOST (agradecimento) ====================
+# ==================== BOOST ====================
 TIPOS_BOOST = (
     discord.MessageType.premium_guild_subscription,
     discord.MessageType.premium_guild_tier_1,
@@ -2803,546 +2340,14 @@ async def agradecer_boost(message):
     canal = achar_canal_texto(guild, CANAL_BOOSTER) or message.channel
     embed = discord.Embed(
         title="💎 Novo impulso no servidor!",
-        description=f"{membro.mention} impulsionou o **{NOME_SERVIDOR}**! Muito obrigado pelo apoio! 💜",
+        description=f"{membro.mention} impulsionou a **{NOME_SERVIDOR}**! Muito obrigado pelo apoio! 💜",
         color=0xF47FFF, timestamp=discord.utils.utcnow()
     )
     embed.set_thumbnail(url=membro.display_avatar.url)
     embed.set_footer(text=f"Agora temos {guild.premium_subscription_count} impulso(s)")
     await canal.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[membro]))
 
-# ==================== SALAS DE VOZ TEMPORÁRIAS ====================
-async def salas_temporarias(membro, antes, depois):
-    """Entrou no canal "➕ Criar sala" (SALA_TEMP_CRIADOR)? Ganha uma sala só dele, que some quando esvazia."""
-    if not SALA_TEMP_CRIADOR:
-        return
-    guild = membro.guild
-    if depois.channel and depois.channel.id == SALA_TEMP_CRIADOR:
-        criador = depois.channel
-        permissoes = dict(criador.overwrites)
-        permissoes[membro] = discord.PermissionOverwrite(
-            view_channel=True, connect=True, manage_channels=True, move_members=True, mute_members=True
-        )
-        try:
-            sala = await guild.create_voice_channel(
-                f"{SALA_TEMP_PREFIXO}{membro.display_name}"[:100],
-                category=criador.category, overwrites=permissoes, reason="Sala de voz temporária"
-            )
-            await membro.move_to(sala)
-        except discord.HTTPException as e:
-            print(f"[Aviso] Não consegui criar a sala temporária de {membro}: {e}")
-
-    canal = antes.channel
-    if canal and canal.id != SALA_TEMP_CRIADOR and canal.name.startswith(SALA_TEMP_PREFIXO) and not canal.members:
-        try:
-            await canal.delete(reason="Sala temporária vazia")
-        except discord.HTTPException:
-            pass
-
-# ==================== TICKETS (estilo Ticket King / BobsBot) ====================
-def setor_por_chave(chave):
-    return next((s for s in TICKET_SETORES if s["chave"] == chave), None)
-
-def setores_do_painel():
-    """Setores que aparecem no painel de tickets (os com no_painel = False abrem por outro botão, tipo o do Booster)."""
-    return [s for s in TICKET_SETORES if s.get("no_painel", True)]
-
-async def canal_log_do_setor(guild, setor):
-    """Canal da transcrição desse setor (canal_log) ou o #logs-ticket padrão."""
-    id_canal = setor.get("canal_log", 0) if setor else 0
-    canal = guild.get_channel(id_canal) if id_canal else None
-    if isinstance(canal, discord.TextChannel):
-        return canal
-    return await obter_canal_log(guild, "ticket")
-
-def ler_ticket(canal):
-    """Lê o tópico do canal (K7NG-ticket:dono:setor:numero:assumido). Devolve um dict, ou None se o canal não for um ticket."""
-    topico = getattr(canal, "topic", None) or ""
-    if not topico.startswith(TOPICO_TICKET):
-        return None
-    partes = topico[len(TOPICO_TICKET):].split(":")
-    try:
-        dono = int(partes[0])
-    except ValueError:
-        return None
-
-    def numero_em(i):
-        return int(partes[i]) if len(partes) > i and partes[i].isdigit() else 0
-
-    return {"dono": dono, "setor": partes[1] if len(partes) > 1 else "", "numero": numero_em(2), "assumido": numero_em(3)}
-
-def tickets_do_usuario(guild, uid):
-    achados = []
-    for canal in guild.text_channels:
-        info = ler_ticket(canal)
-        if info and info["dono"] == uid:
-            achados.append(canal)
-    return achados
-
-def cargos_atendimento(guild, setor=None):
-    """Devolve (cargos que enxergam o ticket, cargos que levam ping). Sem nenhum cargo configurado, quem tem permissão de moderação enxerga."""
-    ids = set(CARGOS_STAFF_EXTRA)
-    if CARGO_STAFF:
-        ids.add(CARGO_STAFF)
-    if setor and setor.get("cargo"):
-        ids.add(setor["cargo"])
-    explicitos = [r for r in (guild.get_role(i) for i in ids) if r]
-    if explicitos:
-        return explicitos, explicitos
-    por_permissao = [
-        r for r in guild.roles
-        if not r.is_default() and not r.managed and not r.permissions.administrator and (
-            r.permissions.manage_messages or r.permissions.kick_members
-            or r.permissions.ban_members or r.permissions.moderate_members
-        )
-    ]
-    return por_permissao, []
-
-def eh_atendente(membro, chave_setor=""):
-    """Staff geral ou cargo do setor daquele ticket."""
-    if eh_staff(membro):
-        return True
-    setor = setor_por_chave(chave_setor)
-    cargo_id = setor.get("cargo") if setor else 0
-    return bool(cargo_id and isinstance(membro, discord.Member) and membro.get_role(cargo_id))
-
-def proximo_numero_ticket():
-    bot.banco.dados["tickets"] = int(bot.banco.dados.get("tickets", 0)) + 1
-    bot.banco.sujo = True
-    return bot.banco.dados["tickets"]
-
-# ---------- Botões e menu do painel ----------
-class BotaoSetor(discord.ui.Button):
-    def __init__(self, setor):
-        super().__init__(
-            label=setor["nome"][:80], emoji=setor.get("emoji") or None,
-            style=discord.ButtonStyle.secondary, custom_id=f"k7ng_tk:{setor['chave']}"
-        )
-        self.chave = setor["chave"]
-
-    async def callback(self, interaction: discord.Interaction):
-        await iniciar_ticket(interaction, self.chave)
-
-class ViewTicketsBotoes(discord.ui.View):
-    """Painel com botões (estilo Ticket King)."""
-    def __init__(self):
-        super().__init__(timeout=None)
-        for setor in setores_do_painel():
-            self.add_item(BotaoSetor(setor))
-
-class SelectTicket(discord.ui.Select):
-    def __init__(self):
-        opcoes = [
-            discord.SelectOption(label=s["nome"][:100], value=s["chave"], description=s["desc"][:100], emoji=s.get("emoji") or None)
-            for s in setores_do_painel()
-        ]
-        super().__init__(placeholder=TICKET_MENU_PLACEHOLDER, min_values=1, max_values=1,
-                         options=opcoes, custom_id="k7ng_sel_ticket")
-
-    async def callback(self, interaction: discord.Interaction):
-        await iniciar_ticket(interaction, self.values[0], recarregar_menu=True)
-
-class ViewTicketsMenu(discord.ui.View):
-    """Painel com menu de seleção (estilo BobsBot)."""
-    def __init__(self):
-        super().__init__(timeout=None)
-        self.add_item(SelectTicket())
-
-# ---------- Janelinhas (modais) ----------
-class ModalTicket(discord.ui.Modal):
-    def __init__(self, setor):
-        super().__init__(title=setor["nome"][:45], timeout=900)
-        self.setor = setor
-        self.motivo = discord.ui.TextInput(
-            label="Explique o motivo do ticket", style=discord.TextStyle.paragraph,
-            placeholder=(setor.get("pergunta") or "Conte com detalhes o que você precisa...")[:100],
-            min_length=5, max_length=900, required=True
-        )
-        self.add_item(self.motivo)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await criar_ticket(interaction, self.setor["chave"], self.motivo.value)
-
-class ModalFecharTicket(discord.ui.Modal, title="Fechar ticket"):
-    motivo = discord.ui.TextInput(
-        label="Motivo do fechamento (opcional)", style=discord.TextStyle.paragraph,
-        placeholder="Ex.: problema resolvido", required=False, max_length=500
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await fechar_ticket(interaction, self.motivo.value or "")
-
-# ---------- Botões dentro do ticket ----------
-class ViewTicketControle(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    @discord.ui.button(label="Fechar Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="k7ng_fechar_ticket")
-    async def fechar(self, interaction: discord.Interaction, button: discord.ui.Button):
-        info = ler_ticket(interaction.channel)
-        if info is None:
-            await interaction.response.send_message("❌ Isso não parece ser um ticket.", ephemeral=True)
-            return
-        if not (eh_atendente(interaction.user, info["setor"]) or interaction.user.id == info["dono"]):
-            await interaction.response.send_message("❌ Só a staff ou quem abriu o ticket pode fechá-lo.", ephemeral=True)
-            return
-        await interaction.response.send_modal(ModalFecharTicket())
-
-    @discord.ui.button(label="Assumir", style=discord.ButtonStyle.success, emoji="🙋", custom_id="k7ng_assumir_ticket")
-    async def assumir(self, interaction: discord.Interaction, button: discord.ui.Button):
-        canal = interaction.channel
-        info = ler_ticket(canal)
-        if info is None:
-            await interaction.response.send_message("❌ Isso não parece ser um ticket.", ephemeral=True)
-            return
-        if not eh_atendente(interaction.user, info["setor"]):
-            await interaction.response.send_message("❌ Só a staff pode assumir o ticket.", ephemeral=True)
-            return
-        if info["assumido"]:
-            await interaction.response.send_message(f"ℹ️ Este ticket já foi assumido por <@{info['assumido']}>.", ephemeral=True)
-            return
-        novo_topico = f"{TOPICO_TICKET}{info['dono']}:{info['setor']}:{info['numero']}:{interaction.user.id}"
-        try:
-            await canal.edit(topic=novo_topico, reason=f"Ticket assumido por {interaction.user.name}")
-        except discord.HTTPException:
-            pass
-        await interaction.response.send_message(
-            f"🙋 {interaction.user.mention} assumiu este ticket! <@{info['dono']}>, é com ele(a) que você vai falar.",
-            allowed_mentions=discord.AllowedMentions(users=True)
-        )
-        button.disabled = True
-        button.label = "Assumido"
-        try:
-            await interaction.message.edit(view=self)
-        except discord.HTTPException:
-            pass
-        await enviar_log(interaction.guild, "ticket", "🙋 Ticket assumido",
-                         f"🎫 {canal.mention}\n👮 **Staff:** {interaction.user.mention}", cor=COR_VERDE,
-                         canal=await canal_log_do_setor(interaction.guild, setor_por_chave(info["setor"])))
-
-async def iniciar_ticket(interaction, chave, recarregar_menu=False):
-    """Primeiro passo: confere tudo e abre a janelinha do motivo (ou cria direto, se TICKET_PEDIR_MOTIVO = False)."""
-    guild = interaction.guild
-    if guild is None or guild.id != GUILD_ID:
-        return
-    setor = setor_por_chave(chave)
-    if setor is None:
-        await interaction.response.send_message(
-            "❌ Esse setor não existe mais. Peça para a staff reenviar o painel de tickets.", ephemeral=True)
-    else:
-        abertos = tickets_do_usuario(guild, interaction.user.id)
-        if len(abertos) >= TICKET_MAX_POR_USUARIO:
-            await interaction.response.send_message(f"❌ Você já tem um ticket aberto: {abertos[0].mention}", ephemeral=True)
-        elif TICKET_PEDIR_MOTIVO:
-            await interaction.response.send_modal(ModalTicket(setor))
-        else:
-            await criar_ticket(interaction, chave, "")
-    if recarregar_menu:   # tira a opção que ficou "marcada" no menu
-        try:
-            await interaction.message.edit(view=ViewTicketsMenu())
-        except discord.HTTPException:
-            pass
-
-async def criar_ticket(interaction, chave, motivo=""):
-    guild, membro = interaction.guild, interaction.user
-    if guild is None or guild.id != GUILD_ID:
-        return
-    setor = setor_por_chave(chave)
-    if setor is None:
-        await interaction.response.send_message("❌ Esse setor não existe mais.", ephemeral=True)
-        return
-    if membro.id in bot.criando_ticket:
-        await interaction.response.send_message("⏳ Seu ticket já está sendo criado...", ephemeral=True)
-        return
-    bot.criando_ticket.add(membro.id)
-    try:
-        await interaction.response.defer(ephemeral=True)
-        abertos = tickets_do_usuario(guild, membro.id)
-        if len(abertos) >= TICKET_MAX_POR_USUARIO:
-            await interaction.followup.send(f"❌ Você já tem um ticket aberto: {abertos[0].mention}", ephemeral=True)
-            return
-
-        categoria = None
-        for id_categoria in (setor.get("categoria", 0), CATEGORIA_TICKETS):   # 1º a do setor, 2º a geral
-            candidata = guild.get_channel(id_categoria) if id_categoria else None
-            if isinstance(candidata, discord.CategoryChannel):
-                categoria = candidata
-                break
-        if categoria is None:
-            try:
-                categoria = await obter_categoria(guild, "TICKETS")
-            except discord.HTTPException:
-                categoria = None
-
-        visiveis, ping = cargos_atendimento(guild, setor)
-        permissoes = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            membro: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True,
-                                                embed_links=True, read_message_history=True),
-            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True,
-                                                  embed_links=True, attach_files=True, read_message_history=True),
-        }
-        for cargo in visiveis:
-            permissoes[cargo] = discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True,
-                                                            embed_links=True, read_message_history=True)
-
-        numero = proximo_numero_ticket()
-        nome_limpo = re.sub(r"[^a-z0-9-]", "", membro.name.lower())[:20] or str(membro.id)[-6:]
-        try:
-            canal = await guild.create_text_channel(
-                name=f"{setor['chave']}-{nome_limpo}"[:90], category=categoria, overwrites=permissoes,
-                topic=f"{TOPICO_TICKET}{membro.id}:{setor['chave']}:{numero}",
-                reason=f"Ticket #{numero} de {membro.name} ({setor['nome']})"
-            )
-        except discord.HTTPException as e:
-            await interaction.followup.send(f"❌ Não consegui criar o ticket ({type(e).__name__}). Avise a staff.", ephemeral=True)
-            return
-
-        embed = discord.Embed(
-            title=f"{setor.get('emoji') or '🎫'} {NOME_SERVIDOR} - {setor['nome']}",
-            description=(setor.get("mensagem") or TICKET_MENSAGEM_PADRAO).replace("{mention}", membro.mention),
-            color=COR, timestamp=discord.utils.utcnow()
-        )
-        if IMAGEM_TICKET_ABERTO:
-            embed.set_image(url=IMAGEM_TICKET_ABERTO)
-        if motivo:
-            embed.add_field(name="📝 Motivo informado", value=cortar(motivo, 1000), inline=False)
-        embed.add_field(name="🎫 Ticket", value=f"#{numero:04d}", inline=True)
-        embed.add_field(name="📂 Setor", value=setor["nome"], inline=True)
-        embed.add_field(name="🕒 Aberto", value=discord.utils.format_dt(discord.utils.utcnow(), "R"), inline=True)
-        embed.set_thumbnail(url=membro.display_avatar.url)
-        rodape(embed, guild)
-
-        conteudo = f"{membro.mention} {' '.join(r.mention for r in ping)}".strip()
-        try:
-            await canal.send(content=conteudo, embed=embed, view=ViewTicketControle(),
-                             allowed_mentions=discord.AllowedMentions(users=[membro], roles=True))
-        except discord.HTTPException as e:
-            print(f"[Aviso] Não consegui enviar a mensagem inicial do ticket: {e}")
-
-        descricao = (
-            f"🎫 **Ticket #{numero:04d}** — {canal.mention}\n"
-            f"📂 **Setor:** {setor['nome']}\n"
-            f"👤 **Aberto por:** {membro.mention}"
-        )
-        if motivo:
-            descricao += f"\n📝 **Motivo:** {cortar(motivo, 300)}"
-        await enviar_log(guild, "ticket", "🎫 Ticket aberto", descricao, cor=COR_VERDE, usuario=membro,
-                         canal=await canal_log_do_setor(guild, setor))
-        await interaction.followup.send(f"✅ Ticket criado em {canal.mention}!", ephemeral=True)
-    finally:
-        bot.criando_ticket.discard(membro.id)
-
-# ---------- Transcrição (arquivo .html com toda a conversa) ----------
-CSS_TRANSCRICAO = """
-body{background:#1e1f22;color:#dbdee1;font-family:Arial,Helvetica,sans-serif;margin:0;padding:24px}
-h1{color:#fff;font-size:22px;margin:0 0 6px} .info{color:#949ba4;font-size:13px;margin-bottom:20px;line-height:1.6}
-.msg{display:flex;gap:12px;padding:8px 0;border-top:1px solid #2b2d31}
-.av{width:40px;height:40px;border-radius:50%;background:#2b2d31;flex:none}
-.nome{font-weight:bold;color:#fff} .hora{color:#949ba4;font-size:12px;margin-left:8px}
-.tag{background:#5865f2;color:#fff;font-size:10px;padding:1px 5px;border-radius:4px;margin-left:6px}
-.extra{margin-top:4px;font-size:13px;color:#b5bac1} a{color:#00a8fc}
-"""
-
-def montar_transcricao(canal, mensagens, nome_setor, numero_txt, dono, fechador, motivo):
-    esc = html.escape
-    linhas = []
-    for m in mensagens:
-        quando = m.created_at.strftime("%d/%m/%Y %H:%M:%S")
-        texto = esc(m.content or "").replace("\n", "<br>")
-        extras = []
-        for a in m.attachments:
-            extras.append(f'<div class="extra">📎 <a href="{esc(a.url)}">{esc(a.filename)}</a></div>')
-        for e in m.embeds:
-            resumo = " — ".join(p for p in (e.title, e.description) if p)
-            if resumo:
-                extras.append(f'<div class="extra">🧩 {esc(cortar(resumo, 400))}</div>')
-        tag_bot = '<span class="tag">BOT</span>' if m.author.bot else ""
-        avatar = esc(avatar_de(m.author) or "")
-        linhas.append(
-            f'<div class="msg"><img class="av" src="{avatar}" alt="">'
-            f'<div><span class="nome">{esc(m.author.display_name)}</span>{tag_bot}<span class="hora">{quando}</span>'
-            f'<div>{texto}</div>{"".join(extras)}</div></div>'
-        )
-    nome_dono = esc(str(getattr(dono, "name", dono)))
-    cabecalho = (
-        f"<h1>Transcrição do ticket #{esc(numero_txt)} — {esc(nome_setor)}</h1>"
-        f'<div class="info">Servidor: {esc(canal.guild.name)} • Canal: #{esc(canal.name)}<br>'
-        f"Aberto por: {nome_dono} • Fechado por: {esc(fechador.name)}<br>"
-        f"Motivo do fechamento: {esc(motivo or 'não informado')}<br>"
-        f"Mensagens salvas: {len(mensagens)}</div>"
-    )
-    documento = (
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
-        f"<title>Ticket #{esc(numero_txt)}</title><style>{CSS_TRANSCRICAO}</style></head><body>"
-        f"{cabecalho}{''.join(linhas)}</body></html>"
-    )
-    return documento.encode("utf-8")
-
-async def fechar_ticket(interaction, motivo=""):
-    """Salva a transcrição no #logs-ticket (e no privado de quem abriu) e apaga o canal."""
-    canal, guild = interaction.channel, interaction.guild
-    info = ler_ticket(canal)
-    if info is None:
-        await interaction.response.send_message("❌ Isso não parece ser um ticket.", ephemeral=True)
-        return
-    if canal.id in bot.tickets_fechando:
-        await interaction.response.send_message("⏳ Esse ticket já está sendo fechado.", ephemeral=True)
-        return
-    bot.tickets_fechando.add(canal.id)
-    await interaction.response.send_message("🔒 Fechando o ticket e salvando a transcrição... o canal some em 5 segundos.")
-    try:
-        mensagens = [m async for m in canal.history(limit=TICKET_TRANSCRICAO_MAX, oldest_first=True)]
-        setor = setor_por_chave(info["setor"])
-        nome_setor = setor["nome"] if setor else (info["setor"] or "Ticket")
-        numero_txt = f"{info['numero']:04d}" if info["numero"] else canal.name
-        dono = guild.get_member(info["dono"]) or await buscar_usuario(info["dono"])
-        fechador = interaction.user
-        conteudo_html = montar_transcricao(canal, mensagens, nome_setor, numero_txt, dono, fechador, motivo)
-        nome_arquivo = f"transcricao-ticket-{numero_txt}.html"
-
-        def novo_arquivo():
-            return discord.File(BytesIO(conteudo_html), filename=nome_arquivo)
-
-        embed = discord.Embed(title=f"🔒 Ticket #{numero_txt} fechado", color=COR, timestamp=discord.utils.utcnow())
-        embed.add_field(name="📂 Setor", value=nome_setor, inline=True)
-        embed.add_field(name="👤 Aberto por", value=dono.mention if dono else f"<@{info['dono']}>", inline=True)
-        embed.add_field(name="🔒 Fechado por", value=fechador.mention, inline=True)
-        embed.add_field(name="🙋 Assumido por", value=f"<@{info['assumido']}>" if info["assumido"] else "ninguém", inline=True)
-        embed.add_field(name="💬 Mensagens", value=str(len(mensagens)), inline=True)
-        embed.add_field(name="📝 Motivo", value=cortar(motivo, 500) or "não informado", inline=False)
-        rodape(embed, guild)
-
-        canal_log = await canal_log_do_setor(guild, setor)
-        if canal_log:
-            try:
-                await canal_log.send(embed=embed, file=novo_arquivo(), allowed_mentions=discord.AllowedMentions.none())
-            except discord.HTTPException as e:
-                print(f"[Aviso] Não consegui enviar a transcrição para o #{canal_log.name}: {e}")
-
-        if isinstance(dono, (discord.Member, discord.User)):   # cópia no privado de quem abriu
-            try:
-                await dono.send(f"Seu ticket no **{NOME_SERVIDOR}** foi fechado. Segue a transcrição:", embed=embed, file=novo_arquivo())
-            except Exception:
-                pass
-
-        await asyncio.sleep(5)
-        await canal.delete(reason=f"Ticket #{numero_txt} fechado por {fechador.name}")
-    except Exception as e:
-        print(f"[ERRO] Ao fechar o ticket {canal.name}: {e!r}")
-        try:
-            await canal.send("❌ Deu erro ao fechar o ticket. Um membro da staff pode apagar este canal manualmente.")
-        except Exception:
-            pass
-    finally:
-        bot.tickets_fechando.discard(canal.id)
-
-# ---------- Painel ----------
-def montar_painel_tickets(guild, estilo):
-    """Monta (embed, view) do painel. estilo = "botoes" (Ticket King) ou "menu" (BobsBot)."""
-    icone = guild.icon.url if guild.icon else None
-    if estilo == "menu":
-        blocos = [f"**{s['nome']}:**\n↳ {s['desc']}" for s in setores_do_painel()]
-        descricao = "\n\n".join(blocos) + "\n\n" + TICKET_MENU_AVISO
-        embed = discord.Embed(title=TICKET_PAINEL_TITULO, description=descricao, color=COR)
-        view = ViewTicketsMenu()
-    else:
-        embed = discord.Embed(title=TICKET_PAINEL_TITULO, description=TICKET_PAINEL_TEXTO, color=COR)
-        embed.set_author(name=TICKET_PAINEL_AUTOR, icon_url=icone)
-        view = ViewTicketsBotoes()
-    if IMAGEM_PAINEL_TICKETS:
-        embed.set_image(url=IMAGEM_PAINEL_TICKETS)
-    if MINIATURA_PAINEL_TICKETS:
-        embed.set_thumbnail(url=MINIATURA_PAINEL_TICKETS)
-    embed.set_footer(text=TICKET_PAINEL_RODAPE, icon_url=icone)
-    return embed, view
-
-@comando(name="painel_tickets", description="Envia o painel de tickets neste canal (botões ou menu).")
-@app_commands.describe(estilo="Botões (igual Ticket King) ou menu de seleção (igual BobsBot)")
-@app_commands.choices(estilo=[
-    app_commands.Choice(name="Botões (estilo Ticket King)", value="botoes"),
-    app_commands.Choice(name="Menu de seleção (estilo BobsBot)", value="menu"),
-])
-@exige(administrator=True)
-async def painel_tickets_slash(interaction: discord.Interaction, estilo: Optional[str] = None):
-    modo = estilo if estilo in ("botoes", "menu") else TICKET_ESTILO_PADRAO
-    embed, view = montar_painel_tickets(interaction.guild, modo)
-    await interaction.channel.send(embed=embed, view=view)
-    await interaction.response.send_message("✅ Painel de tickets enviado com sucesso!", ephemeral=True)
-
-# ---------- Comandos /ticket (usar DENTRO de um ticket) ----------
-def ticket_do_canal(interaction):
-    """Confere se o comando foi usado dentro de um ticket por alguém da staff. Devolve (info, erro)."""
-    info = ler_ticket(interaction.channel)
-    if info is None:
-        return None, "❌ Use esse comando dentro de um ticket."
-    if not eh_atendente(interaction.user, info["setor"]):
-        return None, "❌ Só a staff pode usar esse comando."
-    return info, None
-
-@ticket_grupo.command(name="adicionar", description="Adiciona um membro ao ticket atual.")
-@app_commands.describe(membro="Quem vai entrar no ticket")
-async def ticket_adicionar(interaction: discord.Interaction, membro: discord.Member):
-    info, erro = ticket_do_canal(interaction)
-    if erro:
-        await interaction.response.send_message(erro, ephemeral=True)
-        return
-    try:
-        await interaction.channel.set_permissions(
-            membro, view_channel=True, send_messages=True, attach_files=True, read_message_history=True,
-            reason=f"{interaction.user.name} adicionou ao ticket"
-        )
-    except discord.HTTPException:
-        await interaction.response.send_message("❌ Não consegui adicionar essa pessoa.", ephemeral=True)
-        return
-    await interaction.response.send_message(f"✅ {membro.mention} foi adicionado ao ticket.")
-
-@ticket_grupo.command(name="remover", description="Tira um membro do ticket atual.")
-@app_commands.describe(membro="Quem vai sair do ticket")
-async def ticket_remover(interaction: discord.Interaction, membro: discord.Member):
-    info, erro = ticket_do_canal(interaction)
-    if erro:
-        await interaction.response.send_message(erro, ephemeral=True)
-        return
-    if membro.id == info["dono"]:
-        await interaction.response.send_message("❌ Não dá para tirar quem abriu o ticket. Feche o ticket se já resolveu.", ephemeral=True)
-        return
-    try:
-        await interaction.channel.set_permissions(membro, overwrite=None, reason=f"{interaction.user.name} removeu do ticket")
-    except discord.HTTPException:
-        await interaction.response.send_message("❌ Não consegui remover essa pessoa.", ephemeral=True)
-        return
-    await interaction.response.send_message(f"✅ {membro.mention} foi removido do ticket.")
-
-@ticket_grupo.command(name="renomear", description="Muda o nome do canal do ticket.")
-@app_commands.describe(nome="Novo nome do canal")
-async def ticket_renomear(interaction: discord.Interaction, nome: app_commands.Range[str, 1, 50]):
-    info, erro = ticket_do_canal(interaction)
-    if erro:
-        await interaction.response.send_message(erro, ephemeral=True)
-        return
-    novo = re.sub(r"[^a-z0-9-]", "-", nome.lower()).strip("-") or "ticket"
-    try:
-        await interaction.channel.edit(name=novo, reason=f"{interaction.user.name} renomeou o ticket")
-    except discord.HTTPException:
-        await interaction.response.send_message("❌ Não consegui renomear (o Discord limita a 2 trocas de nome a cada 10 minutos).", ephemeral=True)
-        return
-    await interaction.response.send_message(f"✅ Canal renomeado para `{novo}`.")
-
-@ticket_grupo.command(name="fechar", description="Fecha o ticket atual (salva a transcrição no #logs-ticket).")
-@app_commands.describe(motivo="Motivo do fechamento (opcional)")
-async def ticket_fechar(interaction: discord.Interaction, motivo: Optional[str] = None):
-    info = ler_ticket(interaction.channel)
-    if info is None:
-        await interaction.response.send_message("❌ Use esse comando dentro de um ticket.", ephemeral=True)
-        return
-    if not (eh_atendente(interaction.user, info["setor"]) or interaction.user.id == info["dono"]):
-        await interaction.response.send_message("❌ Só a staff ou quem abriu o ticket pode fechá-lo.", ephemeral=True)
-        return
-    await fechar_ticket(interaction, motivo or "")
-
-# ==================== PAINEL BOOSTER (estilo Sapphire) ====================
 def cargo_do_booster(guild):
-    """Cargo Booster: o do CARGO_BOOSTER ou o "Server Booster" que o próprio Discord cria."""
     return (guild.get_role(CARGO_BOOSTER) if CARGO_BOOSTER else None) or guild.premium_subscriber_role
 
 def montar_painel_booster(guild):
@@ -3358,46 +2363,41 @@ def montar_painel_booster(guild):
     return embed, ViewBooster()
 
 async def conferir_booster(interaction):
-    """True se quem clicou está impulsionando o servidor (staff passa, para poder testar). Senão avisa e devolve False."""
     guild, membro = interaction.guild, interaction.user
     if guild is None or guild.id != GUILD_ID:
         return False
     if getattr(membro, "premium_since", None) or eh_staff(membro):
         return True
     await interaction.response.send_message(
-        "💎 Você ainda não está impulsionando o servidor, então não dá para resgatar. "
-        "Clique em **Como virar booster** para ver como! 😉", ephemeral=True)
+        "💎 Você ainda não está impulsionando o servidor. Clique em **Como virar booster** para ver como! 😉", ephemeral=True)
     return False
 
 async def resgatar_booster(interaction):
-    """Botão "Resgatar cargo": entrega o CARGO_BOOSTER_RESGATE (ou, se ele não estiver configurado, abre um ticket do setor booster)."""
     if not await conferir_booster(interaction):
         return
     guild, membro = interaction.guild, interaction.user
     cargo = guild.get_role(CARGO_BOOSTER_RESGATE) if CARGO_BOOSTER_RESGATE else None
     if cargo is None:
-        await iniciar_ticket(interaction, "booster")
+        await interaction.response.send_message(
+            "💎 Obrigado por impulsionar! Peça seu benefício diretamente para a nossa equipe.", ephemeral=True)
         return
     sem_mencoes = discord.AllowedMentions.none()
     if cargo in membro.roles:
         await interaction.response.send_message(f"✅ Você já tem o cargo {cargo.mention}!", ephemeral=True, allowed_mentions=sem_mencoes)
         return
     if not cargo_seguro(guild, cargo):
-        await interaction.response.send_message("❌ Não consigo entregar esse cargo (ele está acima do meu cargo ou tem permissão perigosa). Avise a staff.", ephemeral=True)
+        await interaction.response.send_message("❌ Não consigo entregar esse cargo. Avise a staff.", ephemeral=True)
         return
     try:
         await membro.add_roles(cargo, reason="Booster: cargo resgatado")
     except discord.HTTPException:
         await interaction.response.send_message("❌ Não consegui te dar o cargo. Avise a staff.", ephemeral=True)
         return
-    await interaction.response.send_message(
-        f"🎁 Cargo {cargo.mention} resgatado! Quer um cargo só seu? Clique em **Cargo personalizado**.",
-        ephemeral=True, allowed_mentions=sem_mencoes)
+    await interaction.response.send_message(f"🎁 Cargo {cargo.mention} resgatado!", ephemeral=True, allowed_mentions=sem_mencoes)
     await enviar_log(guild, "geral", "💎 Cargo de booster resgatado", f"{membro.mention} resgatou {cargo.mention}.",
                      cor=0xF47FFF, usuario=membro)
 
 async def retirar_cargo_booster(membro):
-    """Parou de impulsionar? Tira o cargo de resgate e avisa no log."""
     cargo = membro.guild.get_role(CARGO_BOOSTER_RESGATE) if CARGO_BOOSTER_RESGATE else None
     if cargo is None or cargo not in membro.roles:
         return
@@ -3409,20 +2409,14 @@ async def retirar_cargo_booster(membro):
                      f"{membro.mention} parou de impulsionar e perdeu {cargo.mention}.", cor=COR, usuario=membro)
 
 class ViewBooster(discord.ui.View):
-    """Botões do painel Booster (continuam funcionando depois que o bot reinicia)."""
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Resgatar cargo", style=discord.ButtonStyle.success, emoji="🎁", custom_id="k7ng_booster_resgatar")
+    @discord.ui.button(label="Resgatar cargo", style=discord.ButtonStyle.success, emoji="🎁", custom_id="knight_store_booster_resgatar")
     async def resgatar(self, interaction: discord.Interaction, button: discord.ui.Button):
         await resgatar_booster(interaction)
 
-    @discord.ui.button(label="Cargo personalizado", style=discord.ButtonStyle.primary, emoji="🎨", custom_id="k7ng_booster_personalizado")
-    async def personalizado(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if await conferir_booster(interaction):
-            await iniciar_ticket(interaction, "booster")
-
-    @discord.ui.button(label="Como virar booster", style=discord.ButtonStyle.secondary, emoji="💎", custom_id="k7ng_booster_info")
+    @discord.ui.button(label="Como virar booster", style=discord.ButtonStyle.secondary, emoji="💎", custom_id="knight_store_booster_info")
     async def info(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
             "💎 **Como virar booster:** clique no nome do servidor (lá em cima) e escolha **Impulsionar servidor**. "
@@ -3434,6 +2428,32 @@ async def painel_booster_slash(interaction: discord.Interaction):
     embed, view = montar_painel_booster(interaction.guild)
     await interaction.channel.send(embed=embed, view=view)
     await interaction.response.send_message("✅ Painel de booster enviado!", ephemeral=True)
+
+# ==================== SALAS DE VOZ TEMPORÁRIAS ====================
+async def salas_temporarias(membro, antes, depois):
+    if not SALA_TEMP_CRIADOR:
+        return
+    guild = membro.guild
+    if depois.channel and depois.channel.id == SALA_TEMP_CRIADOR:
+        criador = depois.channel
+        permissoes = dict(criador.overwrites)
+        permissoes[membro] = discord.PermissionOverwrite(
+            view_channel=True, connect=True, manage_channels=True, move_members=True, mute_members=True
+        )
+        try:
+            sala = await guild.create_voice_channel(
+                f"{SALA_TEMP_PREFIXO}{membro.display_name}"[:100],
+                category=criador.category, overwrites=permissoes, reason="Sala de voz temporária"
+            )
+            await membro.move_to(sala)
+        except discord.HTTPException:
+            pass
+    canal = antes.channel
+    if canal and canal.id != SALA_TEMP_CRIADOR and canal.name.startswith(SALA_TEMP_PREFIXO) and not canal.members:
+        try:
+            await canal.delete(reason="Sala temporária vazia")
+        except discord.HTTPException:
+            pass
 
 # ==================== SORTEIOS ====================
 def montar_embed_sorteio(premio, fim, ganhadores, host_id, cargo_id=0):
@@ -3451,7 +2471,6 @@ def montar_embed_sorteio(premio, fim, ganhadores, host_id, cargo_id=0):
     return embed
 
 def sortear_com_peso(participantes, quantidade):
-    """Sorteia sem repetir. Booster (quem impulsiona o servidor) tem SORTEIO_PESO_BOOSTER vezes mais chance."""
     pool, escolhidos = list(participantes), []
     while pool and len(escolhidos) < quantidade:
         pesos = [SORTEIO_PESO_BOOSTER if getattr(m, "premium_since", None) else 1 for m in pool]
@@ -3461,7 +2480,6 @@ def sortear_com_peso(participantes, quantidade):
     return escolhidos
 
 async def sortear_vencedores(guild, mensagem, sorteio, quantidade, excluir=()):
-    """Lê quem reagiu, tira bots/quem saiu/quem não tem o cargo exigido e sorteia. Devolve (vencedores, total_de_participantes)."""
     reacao = discord.utils.get(mensagem.reactions, emoji=EMOJI_SORTEIO)
     participantes = []
     if reacao:
@@ -3470,15 +2488,12 @@ async def sortear_vencedores(guild, mensagem, sorteio, quantidade, excluir=()):
             if usuario.bot or usuario.id in excluir:
                 continue
             membro = guild.get_member(usuario.id)
-            if membro is None:
-                continue
-            if cargo_id and membro.get_role(cargo_id) is None:
+            if membro is None or (cargo_id and membro.get_role(cargo_id) is None):
                 continue
             participantes.append(membro)
     return sortear_com_peso(participantes, quantidade), len(participantes)
 
 async def finalizar_sorteio(guild, msg_id, rerolar=False, quantidade=None):
-    """Sorteia, edita a mensagem e anuncia os ganhadores. Devolve (texto_para_o_admin, deu_certo)."""
     sorteio = bot.banco.dados["sorteios"].get(str(msg_id))
     if sorteio is None:
         return "❌ Não achei esse sorteio.", False
@@ -3503,7 +2518,7 @@ async def finalizar_sorteio(guild, msg_id, rerolar=False, quantidade=None):
         marcar_encerrado()
         return "❌ A mensagem desse sorteio foi apagada.", False
     except discord.HTTPException:
-        return "❌ Não consegui ler a mensagem do sorteio agora (tento de novo em instantes).", False
+        return "❌ Não consegui ler a mensagem do sorteio agora.", False
 
     quantidade = quantidade or sorteio["ganhadores"]
     excluir = set(sorteio.get("vencedores", [])) if rerolar else set()
@@ -3523,41 +2538,32 @@ async def finalizar_sorteio(guild, msg_id, rerolar=False, quantidade=None):
         pass
 
     if escolhidos:
-        resgate = achar_canal_texto(guild, CANAL_TICKETS, ("ticket", "atendimento", "suporte"))
-        onde = f"em {resgate.mention}" if resgate else "no canal de tickets"
-        anuncio = (f"🎉 Parabéns {mencoes}! Você ganhou **{sorteio['premio']}**!\n"
-                   f"🎫 Para resgatar, abra um ticket {onde} (setor **Resgatar Sorteios**).")
+        anuncio = f"🎉 Parabéns {mencoes}! Você ganhou **{sorteio['premio']}**! Procure a equipe da **{NOME_SERVIDOR}** para resgatar."
     else:
         anuncio = f"😢 O sorteio de **{sorteio['premio']}** terminou sem nenhum participante válido."
     try:
         await canal.send(anuncio, reference=mensagem, allowed_mentions=discord.AllowedMentions(users=True))
     except discord.HTTPException:
         pass
-    for membro in escolhidos:   # aviso no privado (se a pessoa deixar)
+    for membro in escolhidos:
         try:
-            await membro.send(f"🎉 Você ganhou **{sorteio['premio']}** no sorteio do **{NOME_SERVIDOR}**! "
-                              f"Abra um ticket no servidor para resgatar.")
+            await membro.send(f"🎉 Você ganhou **{sorteio['premio']}** no sorteio da **{NOME_SERVIDOR}**! Procure a equipe para resgatar.")
         except Exception:
             pass
     return f"✅ Sorteio finalizado! Ganhador(es): {mencoes or 'ninguém'}", True
 
 @sorteio_grupo.command(name="criar", description="Cria um sorteio (os membros participam reagindo).")
-@app_commands.describe(
-    premio="O que será sorteado", duracao="Quanto tempo dura. Ex.: 30m, 2h, 1d, 1d12h",
-    ganhadores="Quantos ganhadores (1 a 20)", canal="Canal do sorteio (vazio = este canal)",
-    cargo_exigido="Só quem tem esse cargo pode ganhar (opcional)"
-)
+@app_commands.describe(premio="O que será sorteado", duracao="Ex.: 30m, 2h, 1d", ganhadores="1 a 20", canal="Canal", cargo_exigido="Cargo exigido")
 @exige_exec(manage_guild=True)
 async def sorteio_criar(interaction: discord.Interaction, premio: app_commands.Range[str, 1, 200], duracao: str,
                         ganhadores: app_commands.Range[int, 1, 20] = 1, canal: Optional[discord.TextChannel] = None,
                         cargo_exigido: Optional[discord.Role] = None):
     segundos = parse_duracao(duracao)
     if segundos is None or not 10 <= segundos <= 30 * 86400:
-        await interaction.response.send_message(
-            "❌ Duração inválida. Use algo como `30m`, `2h`, `1d` ou `1d12h` (de 10 segundos até 30 dias).", ephemeral=True)
+        await interaction.response.send_message("❌ Duração inválida. Use `30m`, `2h`, `1d`...", ephemeral=True)
         return
     if not bot.banco_carregado:
-        await interaction.response.send_message("⏳ O bot ainda está ligando. Tente de novo em alguns segundos.", ephemeral=True)
+        await interaction.response.send_message("⏳ O bot ainda está ligando.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True)
     destino = canal or achar_canal_texto(interaction.guild, CANAL_SORTEIOS) or interaction.channel
@@ -3567,8 +2573,7 @@ async def sorteio_criar(interaction: discord.Interaction, premio: app_commands.R
                                                                   cargo_exigido.id if cargo_exigido else 0))
         await mensagem.add_reaction(EMOJI_SORTEIO)
     except discord.HTTPException as e:
-        await interaction.followup.send(f"❌ Não consegui criar o sorteio em {destino.mention} ({type(e).__name__}). "
-                                        f"Confira se o bot pode enviar mensagens e reagir nesse canal.")
+        await interaction.followup.send(f"❌ Não consegui criar o sorteio em {destino.mention} ({type(e).__name__}).")
         return
     bot.banco.dados["sorteios"][str(mensagem.id)] = {
         "canal": destino.id, "premio": premio, "fim": fim, "ganhadores": ganhadores, "host": interaction.user.id,
@@ -3577,27 +2582,25 @@ async def sorteio_criar(interaction: discord.Interaction, premio: app_commands.R
     bot.banco.sujo = True
     await interaction.followup.send(f"✅ Sorteio criado em {destino.mention}! Termina <t:{fim}:R>.")
 
-@sorteio_grupo.command(name="encerrar", description="Encerra um sorteio agora e sorteia os ganhadores.")
-@app_commands.describe(mensagem_id="ID da mensagem do sorteio (clique com o botão direito > Copiar ID)")
+@sorteio_grupo.command(name="encerrar", description="Encerra um sorteio agora.")
 @exige_exec(manage_guild=True)
 async def sorteio_encerrar(interaction: discord.Interaction, mensagem_id: str):
     await interaction.response.defer(ephemeral=True)
     sorteio = bot.banco.dados["sorteios"].get(mensagem_id.strip())
     if sorteio is None or sorteio.get("encerrado"):
-        await interaction.followup.send("❌ Não achei um sorteio **em andamento** com esse ID. (Para sortear de novo, use `/sorteio rerolar`.)")
+        await interaction.followup.send("❌ Não achei um sorteio em andamento com esse ID.")
         return
     texto, _ = await finalizar_sorteio(interaction.guild, int(mensagem_id.strip()))
     await interaction.followup.send(texto, allowed_mentions=discord.AllowedMentions.none())
 
-@sorteio_grupo.command(name="rerolar", description="Sorteia de novo (novos ganhadores) um sorteio que já acabou.")
-@app_commands.describe(mensagem_id="ID da mensagem do sorteio", ganhadores="Quantos ganhadores novos (vazio = o mesmo número de antes)")
+@sorteio_grupo.command(name="rerolar", description="Sorteia de novo um sorteio encerrado.")
 @exige_exec(manage_guild=True)
 async def sorteio_rerolar(interaction: discord.Interaction, mensagem_id: str,
                           ganhadores: Optional[app_commands.Range[int, 1, 20]] = None):
     await interaction.response.defer(ephemeral=True)
     sorteio = bot.banco.dados["sorteios"].get(mensagem_id.strip())
     if sorteio is None or not sorteio.get("encerrado"):
-        await interaction.followup.send("❌ Não achei um sorteio **já encerrado** com esse ID.")
+        await interaction.followup.send("❌ Não achei um sorteio já encerrado com esse ID.")
         return
     texto, _ = await finalizar_sorteio(interaction.guild, int(mensagem_id.strip()), rerolar=True, quantidade=ganhadores)
     await interaction.followup.send(texto, allowed_mentions=discord.AllowedMentions.none())
@@ -3613,11 +2616,11 @@ async def sorteio_listar(interaction: discord.Interaction):
     await interaction.response.send_message("🎉 **Sorteios em andamento:**\n" + "\n".join(linhas), ephemeral=True)
 
 # ==================== AFK ====================
-@comando(name="afk", description="Avisa que você está ausente (quem te marcar vê o motivo).")
+@comando(name="afk", description="Avisa que você está ausente.")
 @app_commands.describe(motivo="Motivo (opcional)")
 async def afk_slash(interaction: discord.Interaction, motivo: str = "AFK"):
     if not bot.banco_carregado:
-        await interaction.response.send_message("⏳ O bot ainda está ligando. Tente de novo em alguns segundos.", ephemeral=True)
+        await interaction.response.send_message("⏳ O bot ainda está ligando.", ephemeral=True)
         return
     motivo = cortar(motivo.strip() or "AFK", 100)
     bot.banco.dados["afk"][str(interaction.user.id)] = {"motivo": motivo, "quando": int(time.time())}
@@ -3626,7 +2629,6 @@ async def afk_slash(interaction: discord.Interaction, motivo: str = "AFK"):
                                             allowed_mentions=discord.AllowedMentions.none())
 
 async def tratar_afk(message):
-    """Tira o AFK de quem voltou a falar e avisa quando alguém marca uma pessoa AFK."""
     if not bot.banco_carregado:
         return
     afk = bot.banco.dados["afk"]
@@ -3655,13 +2657,12 @@ async def tratar_afk(message):
             pass
 
 # ==================== SUGESTÕES ====================
-@comando(name="sugestao", description="Envia uma sugestão para o servidor (a galera vota com ✅ ou ❌).")
+@comando(name="sugestao", description="Envia uma sugestão para o servidor.")
 @app_commands.describe(texto="Sua sugestão")
 async def sugestao_slash(interaction: discord.Interaction, texto: app_commands.Range[str, 5, 1500]):
     canal = achar_canal_texto(interaction.guild, CANAL_SUGESTOES, ("sugest",))
     if canal is None:
-        await interaction.response.send_message(
-            "❌ A staff ainda não configurou o canal de sugestões (crie um canal com \"sugestoes\" no nome).", ephemeral=True)
+        await interaction.response.send_message("❌ A staff ainda não configurou o canal de sugestões.", ephemeral=True)
         return
     embed = discord.Embed(title="💡 Nova sugestão", description=texto, color=COR, timestamp=discord.utils.utcnow())
     embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
@@ -3671,16 +2672,15 @@ async def sugestao_slash(interaction: discord.Interaction, texto: app_commands.R
         for emoji in ("✅", "❌"):
             await mensagem.add_reaction(emoji)
     except discord.HTTPException:
-        await interaction.response.send_message(f"❌ Não consegui enviar em {canal.mention}. Confira as permissões do bot.", ephemeral=True)
+        await interaction.response.send_message(f"❌ Não consegui enviar em {canal.mention}.", ephemeral=True)
         return
-    await interaction.response.send_message(f"✅ Sugestão enviada em {canal.mention}! Obrigado.", ephemeral=True)
+    await interaction.response.send_message(f"✅ Sugestão enviada em {canal.mention}!", ephemeral=True)
 
-# ==================== PAINEL DE CARGOS (botões) ====================
-class BotaoCargo(discord.ui.DynamicItem[discord.ui.Button], template=r"k7ng:cargo:(?P<id>[0-9]+)"):
-    """Botão que dá/tira um cargo. O ID do cargo fica no custom_id, então continua funcionando depois que o bot reinicia."""
+# ==================== PAINEL DE CARGOS ====================
+class BotaoCargo(discord.ui.DynamicItem[discord.ui.Button], template=r"knight_store:cargo:(?P<id>[0-9]+)"):
     def __init__(self, cargo_id, rotulo="Cargo"):
         super().__init__(discord.ui.Button(
-            label=rotulo[:80], style=discord.ButtonStyle.secondary, custom_id=f"k7ng:cargo:{cargo_id}"
+            label=rotulo[:80], style=discord.ButtonStyle.secondary, custom_id=f"knight_store:cargo:{cargo_id}"
         ))
         self.cargo_id = cargo_id
 
@@ -3691,12 +2691,8 @@ class BotaoCargo(discord.ui.DynamicItem[discord.ui.Button], template=r"k7ng:carg
     async def callback(self, interaction: discord.Interaction):
         guild, membro = interaction.guild, interaction.user
         cargo = guild.get_role(self.cargo_id) if guild else None
-        if cargo is None:
-            await interaction.response.send_message("❌ Esse cargo não existe mais.", ephemeral=True)
-            return
-        if not cargo_seguro(guild, cargo):
-            await interaction.response.send_message(
-                "❌ Não posso dar esse cargo (ele está acima do meu cargo ou tem permissão perigosa).", ephemeral=True)
+        if cargo is None or not cargo_seguro(guild, cargo):
+            await interaction.response.send_message("❌ Não posso usar esse cargo.", ephemeral=True)
             return
         try:
             if cargo in membro.roles:
@@ -3709,11 +2705,6 @@ class BotaoCargo(discord.ui.DynamicItem[discord.ui.Button], template=r"k7ng:carg
             await interaction.response.send_message("❌ Não consegui mexer nesse cargo.", ephemeral=True)
 
 @comando(name="painel_cargos", description="Envia um painel de botões para os membros pegarem/tirarem cargos.")
-@app_commands.describe(
-    titulo="Título do painel", descricao="Texto do painel (use \\n para pular linha)",
-    cargo1="Cargo do botão 1", cargo2="Cargo do botão 2", cargo3="Cargo do botão 3", cargo4="Cargo do botão 4",
-    cargo5="Cargo do botão 5", cargo6="Cargo do botão 6", cargo7="Cargo do botão 7", cargo8="Cargo do botão 8"
-)
 @exige(manage_roles=True)
 async def painel_cargos_slash(interaction: discord.Interaction, titulo: str, descricao: str, cargo1: discord.Role,
                               cargo2: Optional[discord.Role] = None, cargo3: Optional[discord.Role] = None,
@@ -3724,8 +2715,7 @@ async def painel_cargos_slash(interaction: discord.Interaction, titulo: str, des
     invalidos = [c for c in cargos if not cargo_seguro(interaction.guild, c)]
     if invalidos:
         await interaction.response.send_message(
-            "❌ Não posso usar estes cargos (estão acima do meu cargo, são de bot/integração ou têm permissão perigosa): "
-            + ", ".join(c.mention for c in invalidos), ephemeral=True)
+            "❌ Cargos inválidos: " + ", ".join(c.mention for c in invalidos), ephemeral=True)
         return
     embed = discord.Embed(title=cortar(titulo, 250), description=cortar(descricao.replace("\\n", "\n"), 3000), color=COR)
     embed.set_footer(text="Clique no botão para pegar ou tirar o cargo.")
@@ -3740,30 +2730,29 @@ class ViewVerificar(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Verificar", style=discord.ButtonStyle.success, emoji="✅", custom_id="k7ng_verificar")
+    @discord.ui.button(label="Verificar", style=discord.ButtonStyle.success, emoji="✅", custom_id="knight_store_verificar")
     async def verificar(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         cargo = guild.get_role(CARGO_VERIFICADO) if (guild and CARGO_VERIFICADO) else None
         if cargo is None:
-            await interaction.response.send_message("❌ A verificação não está configurada. Avise a staff.", ephemeral=True)
+            await interaction.response.send_message("❌ A verificação não está configurada.", ephemeral=True)
             return
         if cargo in interaction.user.roles:
             await interaction.response.send_message("✅ Você já está verificado!", ephemeral=True)
             return
         if raid_ativo():
-            await interaction.response.send_message("🛡️ Verificação pausada por segurança. Tente de novo em alguns minutos.", ephemeral=True)
+            await interaction.response.send_message("🛡️ Verificação pausada por segurança.", ephemeral=True)
             return
         try:
             await interaction.user.add_roles(cargo, reason="Verificação por botão")
         except discord.HTTPException:
-            await interaction.response.send_message("❌ Não consegui te verificar. Avise a staff (o cargo do bot precisa estar acima do cargo de verificado).", ephemeral=True)
+            await interaction.response.send_message("❌ Não consegui te verificar.", ephemeral=True)
             return
         await interaction.response.send_message("✅ Verificado com sucesso! Bem-vindo(a)!", ephemeral=True)
 
 # ==================== ROTINAS DE FUNDO ====================
 @tasks.loop(seconds=30)
 async def manutencao():
-    """Limpeza de memória e fim do modo raid."""
     try:
         agora = time.monotonic()
         for uid in list(bot.hist_msgs):
@@ -3790,14 +2779,13 @@ async def manutencao():
                 del bot.xp_cooldown[uid]
         while bot.entradas_recentes and agora - bot.entradas_recentes[0][0] > RAID_JANELA_SEG:
             bot.entradas_recentes.popleft()
-
-        if bot.raid_ate and agora >= bot.raid_ate:   # tempo do modo raid acabou
+        if bot.raid_ate and agora >= bot.raid_ate:
             guild = bot.get_guild(GUILD_ID)
             if guild:
                 await desativar_raid(guild)
             else:
                 bot.raid_ate = 0.0
-    except Exception as e:   # sem isso, um erro derrubaria a rotina para sempre
+    except Exception as e:
         print(f"[Aviso] Erro na manutenção: {e!r}")
 
 @manutencao.before_loop
@@ -3806,7 +2794,6 @@ async def antes_da_manutencao():
 
 @tasks.loop(seconds=120)
 async def salvar_banco():
-    """A cada 2 minutos salva o XP/sorteios/AFK/cargos salvos no Discord (só se mudou alguma coisa)."""
     if bot.banco_carregado and bot.banco.sujo:
         try:
             await bot.banco.salvar()
@@ -3820,7 +2807,6 @@ async def antes_de_salvar_banco():
 
 @tasks.loop(seconds=15)
 async def loop_sorteios():
-    """Encerra sozinho os sorteios que chegaram na hora e apaga os antigos da memória."""
     if not bot.banco_carregado:
         return
     try:
@@ -3846,7 +2832,7 @@ PERMS_NECESSARIAS = {
     "ban_members": "Banir Membros", "kick_members": "Expulsar Membros", "moderate_members": "Silenciar Membros",
     "manage_roles": "Gerenciar Cargos", "manage_channels": "Gerenciar Canais", "manage_nicknames": "Gerenciar Apelidos",
     "manage_messages": "Gerenciar Mensagens", "view_audit_log": "Ver Registro de Auditoria",
-    "manage_guild": "Gerenciar Servidor (para saber quem convidou)",
+    "manage_guild": "Gerenciar Servidor",
 }
 
 async def verificar_permissoes(guild):
@@ -3855,21 +2841,13 @@ async def verificar_permissoes(guild):
         return
     faltando = [nome for attr, nome in PERMS_NECESSARIAS.items() if not getattr(p, attr)]
     if faltando:
-        aviso = ", ".join(faltando)
-        print(f"[Aviso] Faltam permissões para o bot: {aviso}")
-        await enviar_alerta(
-            guild, f"⚠️ {NOME_SERVIDOR} - Permissões Faltando",
-            f"O bot precisa destas permissões para proteger o servidor direito:\n**{aviso}**\n\n"
-            f"Dê **Administrador** ao cargo do bot (ou essas permissões) e deixe o cargo dele no topo da lista."
-        )
+        await enviar_alerta(guild, f"⚠️ {NOME_SERVIDOR} - Permissões Faltando", f"Faltam permissões:\n**{', '.join(faltando)}**")
 
 async def sair_de_outros_servidores():
-    """Bot privado: só sai se tiver certeza de que está no K7NG (para um GUILD_ID digitado errado não expulsar o bot de tudo)."""
     if not SAIR_DE_OUTROS_SERVIDORES or bot.get_guild(GUILD_ID) is None:
         return
     for g in list(bot.guilds):
         if g.id != GUILD_ID:
-            print(f"[Privado] Saindo do servidor não autorizado: {g.name} ({g.id})")
             try:
                 await g.leave()
             except discord.HTTPException:
@@ -3881,29 +2859,23 @@ async def on_ready():
         bot.registros_carregados = True
         guild = bot.get_guild(GUILD_ID)
         if guild is None:
-            print(f"[ERRO] O bot não está no servidor GUILD_ID={GUILD_ID}. Confira o ID e se o bot foi convidado para o K7NG.")
+            print(f"[ERRO] O bot não está no servidor GUILD_ID={GUILD_ID}.")
         else:
             try:
                 await obter_canal_log(guild, "ban")
                 await obter_canal_log(guild, "mute")
                 await carregar_registros(guild)
                 bot.banco_carregado = await bot.banco.carregar(guild)
-                if not bot.banco_carregado:
-                    await enviar_alerta(
-                        guild, f"⚠️ {NOME_SERVIDOR} - Banco de dados não carregou",
-                        f"Não consegui ler o arquivo do canal `#{NOME_CANAL_DADOS}`. Níveis (XP), sorteios, AFK e cargos salvos ficam desligados "
-                        f"até o bot reiniciar. **Nada foi apagado.** Se o erro continuar, veja o console da hospedagem."
-                    )
                 await atualizar_cache_convites(guild)
                 await verificar_permissoes(guild)
             except Exception as e:
                 print(f"[Aviso] Erro ao preparar o servidor: {e!r}")
             await sair_de_outros_servidores()
             try:
-                await enviar_log(guild, "geral", "🟢 Bot online", f"O **{bot.user.name}** ligou e está protegendo o {NOME_SERVIDOR}.", cor=COR_VERDE)
+                await enviar_log(guild, "geral", "🟢 Bot online", f"O **{bot.user.name}** ligou e está protegendo a {NOME_SERVIDOR}.", cor=COR_VERDE)
             except Exception:
                 pass
-    print(f"✅ Sistema perfeito! {bot.user.name} está online, protegendo o {NOME_SERVIDOR} (cor #{COR:06x}).")
+    print(f"✅ Sistema perfeito! {bot.user.name} está online, protegendo a {NOME_SERVIDOR} (cor #{COR:06x}).")
 
 @bot.event
 async def on_guild_join(guild):
@@ -3915,27 +2887,24 @@ async def on_member_join(membro):
         return
     try:
         if await tratar_entrada(membro):
-            return   # foi barrado pelo anti-raid: sem boas-vindas
-    except Exception as e:
-        print(f"[Aviso Anti-Raid] Erro ao tratar a entrada de {membro}: {e!r}")
+            return
+    except Exception:
+        pass
     convite = None
     try:
         convite = await descobrir_convite(membro.guild)
-    except Exception as e:
-        print(f"[Aviso] Erro ao descobrir o convite: {e!r}")
+    except Exception:
+        pass
     for rotina in (dar_cargo_automatico, restaurar_cargos, checar_perfil):
         try:
             await rotina(membro)
-        except Exception as e:
-            print(f"[Aviso] {rotina.__name__} falhou: {e!r}")
+        except Exception:
+            pass
     try:
         await boas_vindas(membro, convite)
-    except Exception as e:
-        print(f"[Aviso] Erro nas boas-vindas de {membro}: {e!r}")
-    try:
         await log_entrada(membro, convite)
-    except Exception as e:
-        print(f"[Aviso] Erro no log de entrada: {e!r}")
+    except Exception:
+        pass
 
 @bot.event
 async def on_member_remove(membro):
@@ -3943,16 +2912,10 @@ async def on_member_remove(membro):
         return
     try:
         guardar_cargos_do_membro(membro)
-    except Exception as e:
-        print(f"[Aviso] Erro ao guardar os cargos de {membro}: {e!r}")
-    try:
         await log_saida(membro)
-    except Exception as e:
-        print(f"[Aviso] Erro no log de saída: {e!r}")
-    try:
         await despedida(membro)
-    except Exception as e:
-        print(f"[Aviso] Erro na despedida: {e!r}")
+    except Exception:
+        pass
 
 @bot.event
 async def on_member_update(antes, depois):
@@ -3962,13 +2925,13 @@ async def on_member_update(antes, depois):
         try:
             await log_apelido(antes, depois)
             await checar_perfil(depois)
-        except Exception as e:
-            print(f"[Aviso] Erro ao tratar a troca de apelido: {e!r}")
-    if antes.premium_since and not depois.premium_since:   # parou de impulsionar
+        except Exception:
+            pass
+    if antes.premium_since and not depois.premium_since:
         try:
             await retirar_cargo_booster(depois)
-        except Exception as e:
-            print(f"[Aviso] Erro ao tratar o fim do impulso: {e!r}")
+        except Exception:
+            pass
 
 @bot.event
 async def on_user_update(antes, depois):
@@ -3979,8 +2942,8 @@ async def on_user_update(antes, depois):
             membro = guild.get_member(depois.id) if guild else None
             if membro:
                 await checar_perfil(membro)
-    except Exception as e:
-        print(f"[Aviso] Erro ao tratar a troca de nome: {e!r}")
+    except Exception:
+        pass
 
 @bot.event
 async def on_voice_state_update(membro, antes, depois):
@@ -3989,8 +2952,8 @@ async def on_voice_state_update(membro, antes, depois):
     for rotina in (log_voz, salas_temporarias):
         try:
             await rotina(membro, antes, depois)
-        except Exception as e:
-            print(f"[Aviso] {rotina.__name__} falhou: {e!r}")
+        except Exception:
+            pass
 
 @bot.event
 async def on_invite_create(convite):
@@ -4004,15 +2967,15 @@ async def on_audit_log_entry_create(entry):
     for rotina in (antinuke, log_manual, log_auditoria):
         try:
             await rotina(entry)
-        except Exception as e:
-            print(f"[Aviso] {rotina.__name__} falhou: {e!r}")
+        except Exception:
+            pass
 
 @bot.event
 async def on_app_command_completion(interaction, command):
     try:
         await log_comando(interaction, command)
-    except Exception as e:
-        print(f"[Aviso] Erro no log de comando: {e!r}")
+    except Exception:
+        pass
 
 @bot.event
 async def on_raw_message_delete(payload):
@@ -4021,10 +2984,7 @@ async def on_raw_message_delete(payload):
         return
     guild = bot.get_guild(GUILD_ID)
     if guild:
-        try:
-            await log_mensagem_apagada(guild, payload.cached_message)
-        except Exception as e:
-            print(f"[Aviso] Erro no log de mensagem apagada: {e!r}")
+        await log_mensagem_apagada(guild, payload.cached_message)
 
 @bot.event
 async def on_raw_bulk_message_delete(payload):
@@ -4033,83 +2993,40 @@ async def on_raw_bulk_message_delete(payload):
         return
     guild = bot.get_guild(GUILD_ID)
     if guild:
-        try:
-            await log_apagadas_em_massa(guild, payload.channel_id, payload.cached_messages, len(payload.message_ids))
-        except Exception as e:
-            print(f"[Aviso] Erro no log de limpeza em massa: {e!r}")
+        await log_apagadas_em_massa(guild, payload.channel_id, payload.cached_messages, len(payload.message_ids))
 
 @bot.event
 async def on_message(message):
     if message.author.bot or message.guild is None or message.guild.id != GUILD_ID:
         return
-
-    # Mensagens do sistema (impulso, entrada...) não passam pelos filtros
     if message.type not in (discord.MessageType.default, discord.MessageType.reply):
         if message.type in TIPOS_BOOST:
-            try:
-                await agradecer_boost(message)
-            except Exception as e:
-                print(f"[Aviso] Erro ao agradecer o impulso: {e!r}")
+            await agradecer_boost(message)
         return
-
-    # 1. Golpes / mensagens fake / links falsos (ban ou kick automático; staff só tem a mensagem apagada)
-    try:
-        if await filtro_golpes(message):
-            return
-    except Exception as e:
-        print(f"[Aviso Automod] Erro no filtro de golpes: {e!r}")
-
-    # 2. Imagens proibidas (idênticas ou muito parecidas). Vem ANTES dos filtros abaixo para uma mensagem com palavrão + imagem proibida
-    #    não ter só o texto apagado com a imagem nunca conferida.
-    try:
-        if await checar_imagens_proibidas(message):
-            return
-    except Exception as e:
-        print(f"[Aviso Automod] Erro na checagem de imagens: {e!r}")
-
-    # 3. Convites, menções, palavrões, links de novatos, spam e formatação abusiva
-    try:
-        if await automod(message):
-            return
-    except Exception as e:
-        print(f"[Aviso Automod] Erro no automod: {e!r}")
-
-    # 4. Mensagem limpa: AFK e XP
-    try:
-        await tratar_afk(message)
-        await dar_xp(message)
-    except Exception as e:
-        print(f"[Aviso] Erro no AFK/XP: {e!r}")
+    if await filtro_golpes(message):
+        return
+    if await checar_imagens_proibidas(message):
+        return
+    if await automod(message):
+        return
+    await tratar_afk(message)
+    await dar_xp(message)
+    await bot.process_commands(message)
 
 @bot.event
 async def on_message_edit(antes, depois):
     if depois.author.bot or depois.guild is None or depois.guild.id != GUILD_ID:
         return
-
-    try:
-        await log_mensagem_editada(antes, depois)
-    except Exception as e:
-        print(f"[Aviso] Erro no log de edição: {e!r}")
-
-    # O Discord "edita" a mensagem quando termina de gerar a prévia de um link (embed): confere as imagens da prévia
+    await log_mensagem_editada(antes, depois)
     if len(depois.embeds) > len(antes.embeds):
-        try:
-            if await checar_imagens_proibidas(depois, so_embeds=True):
-                return
-        except Exception as e:
-            print(f"[Aviso Automod] Erro ao checar a prévia do link: {e!r}")
-
-    # Editar a mensagem depois de enviar não burla os filtros de texto
-    if antes.content == depois.content:
-        return
-    try:
+        if await checar_imagens_proibidas(depois, so_embeds=True):
+            return
+    if antes.content != depois.content:
         if await filtro_golpes(depois):
             return
         await automod(depois, editada=True)
-    except Exception as e:
-        print(f"[Aviso Automod] Erro ao checar a edição: {e!r}")
 
-# ==================== TRATAMENTO DE ERROS DOS COMANDOS ====================
+# ==================== TRATAMENTO DE ERROS ====================
 @bot.tree.error
 async def erro_comando(interaction: discord.Interaction, erro: app_commands.AppCommandError):
     erro = getattr(erro, "original", erro)
@@ -4118,9 +3035,8 @@ async def erro_comando(interaction: discord.Interaction, erro: app_commands.AppC
     elif isinstance(erro, app_commands.CheckFailure):
         texto = "❌ Você não pode usar esse comando aqui."
     else:
-        nome = interaction.command.name if interaction.command else "?"
-        print(f"[ERRO] /{nome}: {erro!r}")
-        texto = f"❌ Deu um erro inesperado (`{type(erro).__name__}`). Tente de novo; se repetir, veja o console do bot."
+        print(f"[ERRO] /{interaction.command.name if interaction.command else '?'}: {erro!r}")
+        texto = f"❌ Deu um erro inesperado (`{type(erro).__name__}`)."
     try:
         if interaction.response.is_done():
             await interaction.followup.send(texto, ephemeral=True)
@@ -4130,7 +3046,6 @@ async def erro_comando(interaction: discord.Interaction, erro: app_commands.AppC
         pass
 
 def checar_hierarquia(interaction, alvo):
-    """Devolve o texto do erro se NÃO puder punir esse alvo (ou None se puder)."""
     guild, autor = interaction.guild, interaction.user
     if alvo.id == autor.id:
         return "Você não pode punir a si mesmo."
@@ -4142,12 +3057,11 @@ def checar_hierarquia(interaction, alvo):
         if autor.id != guild.owner_id and alvo.top_role >= autor.top_role:
             return "Esse membro tem cargo igual ou maior que o seu."
         if alvo.top_role >= guild.me.top_role:
-            return "O cargo desse membro é igual ou maior que o do bot. Suba o cargo do bot na lista de cargos."
+            return "O cargo desse membro é igual ou maior que o do bot."
     return None
 
 # ==================== COMANDOS DE PUNIÇÃO ====================
-@comando(name="mute", description="Silencia um membro (timeout) por alguns minutos.")
-@app_commands.describe(membro="Quem será silenciado", tempo_minutos="Duração em minutos (máximo 40320 = 28 dias)", motivo="Motivo da punição")
+@comando(name="mute", description="Silencia um membro (timeout).")
 @exige(moderate_members=True)
 async def mute_slash(interaction: discord.Interaction, membro: discord.Member,
                      tempo_minutos: app_commands.Range[int, 1, 40320], motivo: str = "Sem motivo especificado"):
@@ -4157,13 +3071,9 @@ async def mute_slash(interaction: discord.Interaction, membro: discord.Member,
         await interaction.followup.send(f"❌ {erro}")
         return
     ok = await aplicar_mute(interaction.guild, membro, interaction.user, tempo_minutos, motivo, "Mute (Comando)")
-    if ok:
-        await interaction.followup.send(f"✅ {membro.mention} foi silenciado por {formatar_duracao(tempo_minutos)}.")
-    else:
-        await interaction.followup.send("❌ Não foi possível silenciar. Verifique se o meu cargo está acima do cargo desse usuário.")
+    await interaction.followup.send(f"✅ {membro.mention} foi silenciado por {formatar_duracao(tempo_minutos)}." if ok else "❌ Não foi possível silenciar.")
 
 @comando(name="unmute", description="Remove o silenciamento de um membro.")
-@app_commands.describe(membro="Quem terá o silenciamento removido")
 @exige(moderate_members=True)
 async def unmute_slash(interaction: discord.Interaction, membro: discord.Member):
     await interaction.response.defer(ephemeral=True)
@@ -4175,11 +3085,10 @@ async def unmute_slash(interaction: discord.Interaction, membro: discord.Member)
     except discord.HTTPException:
         await interaction.followup.send("❌ Não foi possível remover o silenciamento.")
         return
-    await log_punicao(interaction.guild, membro, interaction.user, "Desmutado (Comando)", "Silenciamento removido por comando.", tipo="mute")
+    await log_punicao(interaction.guild, membro, interaction.user, "Desmutado (Comando)", "Silenciamento removido.", tipo="mute")
     await interaction.followup.send(f"✅ {membro.mention} não está mais silenciado.")
 
 @comando(name="kick", description="Expulsa um membro do servidor.")
-@app_commands.describe(membro="Quem será expulso", motivo="Motivo da punição")
 @exige(kick_members=True)
 async def kick_slash(interaction: discord.Interaction, membro: discord.Member, motivo: str = "Sem motivo especificado"):
     await interaction.response.defer(ephemeral=True)
@@ -4192,10 +3101,9 @@ async def kick_slash(interaction: discord.Interaction, membro: discord.Member, m
         await interaction.followup.send(f"👢 {membro.mention} foi expulso.")
         await contar_acao_staff(interaction.guild, interaction.user, "kick", membro.id)
     else:
-        await interaction.followup.send("❌ Erro ao expulsar. Verifique se o meu cargo é superior ao da pessoa.")
+        await interaction.followup.send("❌ Erro ao expulsar.")
 
-@comando(name="ban", description="Bane um usuário do servidor permanentemente.")
-@app_commands.describe(usuario="Quem será banido", motivo="Motivo da punição", apagar_horas="Apagar as mensagens das últimas X horas (0 a 168)")
+@comando(name="ban", description="Bane um usuário permanentemente.")
 @exige(ban_members=True)
 async def ban_slash(interaction: discord.Interaction, usuario: discord.User, motivo: str = "Sem motivo especificado",
                     apagar_horas: app_commands.Range[int, 0, 168] = 0):
@@ -4208,20 +3116,19 @@ async def ban_slash(interaction: discord.Interaction, usuario: discord.User, mot
         return
     ok = await executar_banimento(guild, alvo, interaction.user, motivo, "Banimento (Comando)", apagar_segundos=apagar_horas * 3600)
     if ok:
-        await interaction.followup.send(f"🔨 {usuario.mention} foi banido com sucesso.")
+        await interaction.followup.send(f"🔨 {usuario.mention} foi banido.")
         await contar_acao_staff(guild, interaction.user, "ban", usuario.id)
     else:
-        await interaction.followup.send("❌ Erro ao banir. Verifique se o meu cargo é superior ao da pessoa que você está tentando banir.")
+        await interaction.followup.send("❌ Erro ao banir.")
 
-@comando(name="unban", description="Remove o banimento de um usuário pelo ID.")
-@app_commands.describe(usuario_id="ID do usuário banido", motivo="Motivo do desbanimento")
+@comando(name="unban", description="Remove o banimento pelo ID.")
 @exige(ban_members=True)
 async def unban_slash(interaction: discord.Interaction, usuario_id: str, motivo: str = "Sem motivo especificado"):
     await interaction.response.defer(ephemeral=True)
     try:
         uid = int(usuario_id.strip().strip("<@!>"))
     except ValueError:
-        await interaction.followup.send("❌ ID inválido. Cole só os números do ID do usuário.")
+        await interaction.followup.send("❌ ID inválido.")
         return
     try:
         await interaction.guild.unban(discord.Object(id=uid), reason=f"{interaction.user.name} | {motivo}"[:480])
@@ -4229,14 +3136,12 @@ async def unban_slash(interaction: discord.Interaction, usuario_id: str, motivo:
         await interaction.followup.send("ℹ️ Esse usuário não está banido.")
         return
     except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui desbanir. Confira se o bot tem a permissão Banir Membros.")
+        await interaction.followup.send("❌ Não consegui desbanir.")
         return
-    alvo = await buscar_usuario(uid)
-    await log_punicao(interaction.guild, alvo, interaction.user, "Desbanimento (Comando)", motivo)
-    await interaction.followup.send(f"✅ O usuário `{uid}` foi desbanido.")
+    await log_punicao(interaction.guild, await buscar_usuario(uid), interaction.user, "Desbanimento (Comando)", motivo)
+    await interaction.followup.send(f"✅ `{uid}` foi desbanido.")
 
-@comando(name="warn", description="Dá um aviso (warn) a um membro. Acumulou warns, o bot pune sozinho.")
-@app_commands.describe(membro="Quem recebe o warn", motivo="Motivo do warn")
+@comando(name="warn", description="Dá um aviso (warn) a um membro.")
 @exige(moderate_members=True)
 async def warn_slash(interaction: discord.Interaction, membro: discord.Member, motivo: str):
     await interaction.response.defer(ephemeral=True)
@@ -4244,19 +3149,17 @@ async def warn_slash(interaction: discord.Interaction, membro: discord.Member, m
     if erro:
         await interaction.followup.send(f"❌ {erro}")
         return
-    guild = interaction.guild
-    await registrar_warn(guild, membro.id, interaction.user.id, motivo)
+    await registrar_warn(interaction.guild, membro.id, interaction.user.id, motivo)
     total = len(warns_ativos(membro.id))
     try:
-        await membro.send(f"⚠️ **{NOME_SERVIDOR}** — você recebeu um aviso (warn #{total}).\n**Motivo:** {motivo}")
+        await membro.send(f"⚠️ **{NOME_SERVIDOR}** — warn #{total}.\n**Motivo:** {motivo}")
     except Exception:
         pass
-    await log_punicao(guild, membro, interaction.user, f"Warn #{total}", motivo, tipo="mute")
-    extra = await escalar_warn(guild, membro, total)
+    await log_punicao(interaction.guild, membro, interaction.user, f"Warn #{total}", motivo, tipo="mute")
+    extra = await escalar_warn(interaction.guild, membro, total)
     await interaction.followup.send(f"⚠️ {membro.mention} recebeu o warn **#{total}**.{extra}")
 
 @comando(name="warns", description="Mostra os warns ativos de um membro.")
-@app_commands.describe(membro="De quem você quer ver os warns")
 @exige(moderate_members=True)
 async def warns_slash(interaction: discord.Interaction, membro: discord.Member):
     lista = warns_ativos(membro.id)
@@ -4264,22 +3167,17 @@ async def warns_slash(interaction: discord.Interaction, membro: discord.Member):
         await interaction.response.send_message(f"✅ {membro.mention} não tem warns ativos.", ephemeral=True)
         return
     linhas = [f"**#{i}** — <t:{w['quando']}:d> por <@{w['staff']}>: {w['motivo'][:100]}" for i, w in enumerate(lista[:15], 1)]
-    await interaction.response.send_message(
-        f"⚠️ **{len(lista)} warn(s) ativo(s)** de {membro.mention} (valem {WARN_VALIDADE_DIAS} dias):\n" + "\n".join(linhas),
-        ephemeral=True
-    )
+    await interaction.response.send_message(f"⚠️ **{len(lista)} warn(s)** de {membro.mention}:\n" + "\n".join(linhas), ephemeral=True)
 
 @comando(name="limpar_warns", description="Apaga todos os warns de um membro.")
-@app_commands.describe(membro="Quem terá os warns apagados")
 @exige(administrator=True)
 async def limpar_warns_slash(interaction: discord.Interaction, membro: discord.Member):
     await interaction.response.defer(ephemeral=True)
     n = await limpar_warns(membro.id)
-    await interaction.followup.send(f"🧹 {n} warn(s) de {membro.mention} apagado(s).")
+    await interaction.followup.send(f"🧹 {n} warn(s) apagado(s).")
 
-# ==================== COMANDOS DE SEGURANÇA / MODERAÇÃO ====================
-@comando(name="raid", description="Liga, desliga ou consulta o modo anti-raid (barra novas entradas).")
-@app_commands.describe(acao="O que fazer com o modo anti-raid")
+# ==================== COMANDOS DE SEGURANÇA ====================
+@comando(name="raid", description="Liga, desliga ou consulta o modo anti-raid.")
 @app_commands.choices(acao=[
     app_commands.Choice(name="Ligar", value="ligar"),
     app_commands.Choice(name="Desligar", value="desligar"),
@@ -4290,52 +3188,30 @@ async def raid_slash(interaction: discord.Interaction, acao: app_commands.Choice
     await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     if acao.value == "ligar":
-        if await ativar_raid(guild, "Ligado manualmente", por=interaction.user):
-            await interaction.followup.send(f"🚨 Modo anti-raid **ligado** por {RAID_DURACAO_MIN} min. Quem tentar entrar será barrado.")
-        else:
-            await interaction.followup.send(f"🚨 O modo já estava ligado; renovei por mais {RAID_DURACAO_MIN} min.")
+        await ativar_raid(guild, "Ligado manualmente", por=interaction.user)
+        await interaction.followup.send(f"🚨 Modo anti-raid ligado por {RAID_DURACAO_MIN} min.")
     elif acao.value == "desligar":
-        if raid_ativo() and await desativar_raid(guild, por=interaction.user):
-            await interaction.followup.send("✅ Modo anti-raid **desligado**.")
-        else:
-            await interaction.followup.send("ℹ️ O modo anti-raid não estava ligado.")
+        ok = raid_ativo() and await desativar_raid(guild, por=interaction.user)
+        await interaction.followup.send("✅ Modo anti-raid desligado." if ok else "ℹ️ Não estava ligado.")
     else:
-        if raid_ativo():
-            restam = int((bot.raid_ate - time.monotonic()) // 60) + 1
-            await interaction.followup.send(f"🔴 Modo anti-raid **ATIVO** — restam ~{restam} min • {bot.raid_expulsos} conta(s) barrada(s).")
-        else:
-            await interaction.followup.send(f"🟢 Modo anti-raid desligado. O bot liga sozinho com {RAID_ENTRADAS} entradas em {RAID_JANELA_SEG}s.")
+        await interaction.followup.send(f"🔴 ATIVO — {bot.raid_expulsos} barrada(s)." if raid_ativo() else "🟢 Desligado.")
 
-@comando(name="lockdown", description="Trava o chat (um canal ou o servidor inteiro) para os membros.")
-@app_commands.describe(canal="Canal para travar (vazio = todos os canais de texto)", motivo="Motivo do lockdown")
+@comando(name="lockdown", description="Trava o chat.")
 @exige(administrator=True)
 async def lockdown_slash(interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None, motivo: str = "Lockdown manual"):
     await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
-    canais = [canal] if canal else list(guild.text_channels)
-    n = await travar_canais(guild, canais, f"{interaction.user.name} | {motivo}")
-    await interaction.followup.send(
-        f"🔒 {n} canal(is) travado(s). Use `/unlock` para liberar.\n"
-        f"-# O bot guarda o estado anterior na memória: se ele reiniciar durante o lockdown, destrave manualmente."
-    )
-    await enviar_alerta(guild, f"🔒 {NOME_SERVIDOR} - Lockdown Ativado",
-                        f"👮 **Por:** {interaction.user.mention}\n📄 **Motivo:** {motivo}\n📍 **Alcance:** {canal.mention if canal else 'servidor inteiro'}")
+    n = await travar_canais(guild, [canal] if canal else list(guild.text_channels), f"{interaction.user.name} | {motivo}")
+    await interaction.followup.send(f"🔒 {n} canal(is) travado(s). Use `/unlock` para liberar.")
 
 @comando(name="unlock", description="Libera o chat travado pelo /lockdown.")
-@app_commands.describe(canal="Canal para liberar (vazio = todos os travados)")
 @exige(administrator=True)
 async def unlock_slash(interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None):
     await interaction.response.defer(ephemeral=True)
-    guild = interaction.guild
-    if not bot.lock_estado:
-        await interaction.followup.send("ℹ️ Não há nenhum lockdown registrado na memória do bot.")
-        return
-    n = await destravar_canais(guild, [canal] if canal else None)
+    n = await destravar_canais(interaction.guild, [canal] if canal else None)
     await interaction.followup.send(f"🔓 {n} canal(is) liberado(s).")
-    await enviar_alerta(guild, f"🔓 {NOME_SERVIDOR} - Lockdown Encerrado", f"👮 **Por:** {interaction.user.mention}\n📍 **Alcance:** {canal.mention if canal else 'tudo que estava travado'}")
 
-@comando(name="limpar", description="Apaga mensagens do canal atual (opcionalmente só de um membro).")
-@app_commands.describe(quantidade="Quantas mensagens verificar (1 a 100)", membro="Apagar só as mensagens deste membro (opcional)")
+@comando(name="limpar", description="Apaga mensagens do canal atual.")
 @exige(manage_messages=True)
 async def limpar_slash(interaction: discord.Interaction, quantidade: app_commands.Range[int, 1, 100], membro: Optional[discord.Member] = None):
     await interaction.response.defer(ephemeral=True)
@@ -4344,94 +3220,41 @@ async def limpar_slash(interaction: discord.Interaction, quantidade: app_command
         kwargs["check"] = lambda m: m.author.id == membro.id
     try:
         apagadas = await interaction.channel.purge(**kwargs)
+        await interaction.followup.send(f"🧹 {len(apagadas)} mensagem(ns) apagada(s).")
     except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui apagar. Confira se o bot tem Gerenciar Mensagens neste canal.")
-        return
-    await interaction.followup.send(f"🧹 {len(apagadas)} mensagem(ns) apagada(s).")
+        await interaction.followup.send("❌ Não consegui apagar.")
 
-@comando(name="slowmode", description="Define o modo lento de um canal (0 desliga).")
-@app_commands.describe(segundos="Segundos entre mensagens (0 a 21600)", canal="Canal (vazio = o atual)")
+@comando(name="slowmode", description="Define o modo lento de um canal.")
 @exige(manage_channels=True)
 async def slowmode_slash(interaction: discord.Interaction, segundos: app_commands.Range[int, 0, 21600], canal: Optional[discord.TextChannel] = None):
     await interaction.response.defer(ephemeral=True)
     alvo = canal or interaction.channel
     try:
         await alvo.edit(slowmode_delay=segundos, reason=f"{interaction.user.name} | /slowmode")
+        await interaction.followup.send(f"🐢 Modo lento de {alvo.mention}: **{segundos}s**.")
     except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui mudar o modo lento desse canal.")
-        return
-    await interaction.followup.send(f"🐢 Modo lento de {alvo.mention}: **{segundos}s**." if segundos else f"✅ Modo lento de {alvo.mention} desligado.")
+        await interaction.followup.send("❌ Não consegui mudar o modo lento.")
 
-@comando(name="status", description="Mostra o estado de todas as proteções e módulos do bot.")
+@comando(name="status", description="Mostra o estado do bot.")
 @exige(moderate_members=True)
 async def status_slash(interaction: discord.Interaction):
     guild = interaction.guild
-    if raid_ativo():
-        raid = f"🔴 ATIVO — restam ~{int((bot.raid_ate - time.monotonic()) // 60) + 1} min • {bot.raid_expulsos} barrada(s)"
-    else:
-        raid = f"🟢 Desligado • liga sozinho com {RAID_ENTRADAS} entradas em {RAID_JANELA_SEG}s"
-    travados = len({c for c, _ in bot.lock_estado})
-    abertos = sum(1 for c in guild.text_channels if ler_ticket(c))
-    logs_ok = sum(1 for tipo in CANAIS_LOG if achar_canal_log(guild, tipo))
-    sorteios_ativos = sum(1 for s in bot.banco.dados["sorteios"].values() if not s.get("encerrado"))
-    xp_estado = "ligado" if XP_ATIVADO else "desligado"
-    banco_estado = "✅ carregado" if bot.banco_carregado else "⚠️ NÃO carregou"
-    staff_automod = "sim" if STAFF_ISENTA_DO_AUTOMOD else "não"
-    staff_tudo = "sim" if STAFF_ISENTA_DE_TUDO else "não"
-
     embed = discord.Embed(title=f"🛡️ {NOME_SERVIDOR} - Status", color=COR, timestamp=discord.utils.utcnow())
-    embed.add_field(name="Anti-Raid", value=f"{raid}\nAção: {RAID_ACAO} • conta mínima: {IDADE_MINIMA_CONTA_DIAS or 'sem limite'} dia(s)", inline=False)
-    embed.add_field(
-        name="Anti-Spam",
-        value=(f"{SPAM_MENSAGENS} msgs/{SPAM_JANELA_SEG}s • {SPAM_DUPLICADAS} repetidas • {SPAM_CANAIS} canais • "
-               f"{MAX_MENCOES} menções\n🔇 Mute por spam: **{formatar_duracao(MUTE_SPAM_MIN)}** • "
-               f"outros: mute a partir de {ESCADA_PONTOS[-1][0]} ponto(s)"),
-        inline=False
-    )
-    embed.add_field(
-        name="Anti-Nuke",
-        value=(f"Ação: {NUKE_ACAO} • {len(NUKE_REGRAS)} regras\nBots barrados: {'sim' if BLOQUEAR_BOTS_NAO_AUTORIZADOS else 'não'} • "
-               f"Anti-escalada: {'sim' if PROTEGER_CARGOS_PERIGOSOS else 'não'} • Whitelist: {len(WHITELIST_IDS)}"),
-        inline=False
-    )
-    embed.add_field(
-        name="Filtros",
-        value=(f"Golpes: {len(TERMOS_BAN)} termos + links falsos → {GOLPE_ACAO} • Palavrões: {len(PALAVROES)}\n"
-               f"Imagens: {len(HASHES_FIXOS)} fixas + {len(bot.imagens_registradas)} por comando • "
-               f"idênticas ou parecidas (tolerância {IMAGEM_TOLERANCIA}) → **{IMAGEM_ACAO}**"),
-        inline=False
-    )
-    embed.add_field(name="Staff", value=f"Isenta do automod: {staff_automod} • isenta de golpe/imagem: {staff_tudo}", inline=False)
-    embed.add_field(name="Logs", value=f"{logs_ok}/{len(CANAIS_LOG)} canais encontrados (`/setup` cria os que faltam)", inline=False)
-    embed.add_field(name="Tickets", value=f"{len(setores_do_painel())} setor(es) no painel • {abertos} aberto(s)", inline=True)
-    embed.add_field(name="Níveis", value=f"{xp_estado} • {len(bot.banco.dados['xp'])} membro(s)", inline=True)
-    embed.add_field(name="Sorteios", value=f"{sorteios_ativos} em andamento", inline=True)
-    embed.add_field(name="Banco de dados", value=banco_estado, inline=True)
-    embed.add_field(name="Lockdown", value=f"🔒 {travados} canal(is) travado(s)" if travados else "🔓 Nenhum", inline=True)
-    embed.add_field(name="Warns", value=f"{sum(len(warns_ativos(u)) for u in list(bot.warns))} ativo(s)", inline=True)
+    embed.add_field(name="Anti-Raid", value="🔴 ATIVO" if raid_ativo() else "🟢 Desligado", inline=True)
     embed.add_field(name="Ping", value=f"{round(bot.latency * 1000)} ms", inline=True)
+    embed.add_field(name="Banco", value="✅ ok" if bot.banco_carregado else "⚠️ erro", inline=True)
     rodape(embed, guild)
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-# ==================== COMANDOS DE IMAGENS BLOQUEADAS (idêntica ou muito parecida) ====================
-@comando(name="bloquear_imagem", description="Bloqueia uma imagem: quem enviar ela (ou uma muito parecida) será punido.")
-@app_commands.describe(imagem="A imagem que deve ser bloqueada", nome="Um nome para você identificar depois (opcional)")
+# ==================== IMAGENS BLOQUEADAS ====================
+@comando(name="bloquear_imagem", description="Bloqueia uma imagem.")
 @exige(administrator=True)
 async def bloquear_imagem_slash(interaction: discord.Interaction, imagem: discord.Attachment, nome: Optional[str] = None):
     await interaction.response.defer(ephemeral=True)
-    tipo = (imagem.content_type or "").lower()
-    if not (tipo.startswith("image/") or imagem.filename.lower().endswith(EXT_IMAGEM)):
-        await interaction.followup.send("❌ Esse arquivo não parece ser uma imagem.")
-        return
-    if imagem.size > LIMITE_DOWNLOAD:
-        await interaction.followup.send("❌ Essa imagem é grande demais.")
-        return
-    dados = await imagem.read()
-    _, texto = await registrar_imagem(interaction.guild, interaction.user, dados, nome)
+    _, texto = await registrar_imagem(interaction.guild, interaction.user, await imagem.read(), nome)
     await interaction.followup.send(texto)
 
 @comando(name="desbloquear_imagem", description="Tira uma imagem da lista de bloqueadas.")
-@app_commands.describe(nome="Escolha a imagem na lista")
 @exige(administrator=True)
 async def desbloquear_imagem_slash(interaction: discord.Interaction, nome: str):
     await interaction.response.defer(ephemeral=True)
@@ -4446,124 +3269,51 @@ async def autocompletar_imagens(interaction: discord.Interaction, atual: str):
     nomes = sorted({e["nome"] for e in bot.imagens_registradas.values() if atual in e["nome"].lower()})
     return [app_commands.Choice(name=n[:100], value=n[:100]) for n in nomes[:25]]
 
-@comando(name="listar_imagens", description="Mostra as imagens bloqueadas pelo comando /bloquear_imagem.")
+@comando(name="listar_imagens", description="Mostra as imagens bloqueadas.")
 @exige(administrator=True)
 async def listar_imagens_slash(interaction: discord.Interaction):
-    await interaction.response.defer(ephemeral=True)
     entradas = sorted(bot.imagens_registradas.values(), key=lambda e: e["quando"])
     linhas = [f"• **{e['nome']}** — <@{e['por']}> — <t:{e['quando']}:d>" for e in entradas]
-    texto = (
-        f"🚫 **Imagens bloqueadas por comando:** {len(entradas)}/{LIMITE_IMAGENS_REGISTRADAS}\n"
-        f"📌 **Hashes fixos no código:** {len(HASHES_FIXOS)}\n"
-        f"⚙️ **Imagem idêntica ou muito parecida** (tolerância {IMAGEM_TOLERANCIA}) → {IMAGEM_ACAO}\n\n"
-        + ("\n".join(linhas) if linhas else "_Nenhuma ainda. Use /bloquear_imagem._")
-    )
-    if len(texto) > 1900:
-        arquivo = discord.File(BytesIO(texto.encode("utf-8")), filename="imagens_bloqueadas.txt")
-        await interaction.followup.send("A lista é grande, segue em arquivo:", file=arquivo)
-    else:
-        await interaction.followup.send(texto)
+    await interaction.response.send_message("\n".join(linhas) or "_Nenhuma imagem bloqueada._", ephemeral=True)
 
-@comando(name="testar_imagem", description="Mostra os hashes de uma imagem e se o bot a puniria (não bloqueia nada).")
-@app_commands.describe(imagem="A imagem que você quer testar")
+@comando(name="testar_imagem", description="Testa os hashes de uma imagem.")
 @exige(administrator=True)
 async def testar_imagem_slash(interaction: discord.Interaction, imagem: discord.Attachment):
     await interaction.response.defer(ephemeral=True)
-    dados = await imagem.read()
-    try:
-        frames, achado, menor = await asyncio.get_running_loop().run_in_executor(None, avaliar_imagem, dados)
-    except Exception as e:
-        await interaction.followup.send(f"❌ Não consegui ler essa imagem: `{type(e).__name__}`")
-        return
+    frames, achado, menor = await asyncio.get_running_loop().run_in_executor(None, avaliar_imagem, await imagem.read())
     if not frames:
-        await interaction.followup.send("❌ Não consegui calcular os hashes dessa imagem.")
+        await interaction.followup.send("❌ Não consegui ler.")
         return
-
     h = frames[0]
-    texto = (
-        "**Hashes desta imagem** (para bloquear ela, use `/bloquear_imagem`):\n"
-        f"```\naverage: {h['average']}\nphash:   {h['phash']}\ndhash:   {h['dhash']}\n```"
-    )
-    if achado:
-        origem, _, dist = achado
-        como = "IDÊNTICA a" if dist == 0 else "MUITO PARECIDA com"
-        texto += f"\n🚫 **É {como} uma imagem bloqueada** — `{origem}` (diferença {dist}). Quem enviar isso {texto_acao_imagem()}."
-    else:
-        texto += "\n✅ **Não é parecida o bastante com nenhuma imagem bloqueada** — o bot não faria nada."
-        if menor:
-            texto += f"\n-# A mais próxima ficou a {menor[0]} de diferença de `{menor[1]}` (o bot só pune até {IMAGEM_TOLERANCIA})."
-        elif not (HASHES_FIXOS or HASHES_REGISTRADOS):
-            texto += "\n-# Ainda não há nenhuma imagem bloqueada."
-    await interaction.followup.send(texto)
+    msg = f"```\naverage: {h['average']}\nphash:   {h['phash']}\ndhash:   {h['dhash']}\n```"
+    msg += f"\n🚫 **Bloqueada:** `{achado[0]}` (dist {achado[2]})" if achado else f"\n✅ **Liberada** (mais próxima: {menor})"
+    await interaction.followup.send(msg)
 
-# ==================== PAINEL DE VERIFICAÇÃO ====================
-@comando(name="painel_verificacao", description="Envia o painel com o botão de verificação neste canal.")
+# ==================== OUTROS PAINÉIS E UTILIDADES ====================
+@comando(name="painel_verificacao", description="Envia o painel de verificação.")
 @exige(administrator=True)
 async def painel_verificacao_slash(interaction: discord.Interaction):
     if not CARGO_VERIFICADO or interaction.guild.get_role(CARGO_VERIFICADO) is None:
-        await interaction.response.send_message("❌ Preencha CARGO_VERIFICADO no topo do arquivo com o ID do cargo de verificado.", ephemeral=True)
+        await interaction.response.send_message("❌ Preencha CARGO_VERIFICADO.", ephemeral=True)
         return
-    embed = discord.Embed(
-        title=f"✅ VERIFICAÇÃO - {NOME_SERVIDOR}",
-        description="Clique no botão abaixo para se verificar e liberar o acesso ao servidor.",
-        color=COR
-    )
+    embed = discord.Embed(title=f"✅ VERIFICAÇÃO - {NOME_SERVIDOR}", description="Clique abaixo para se verificar.", color=COR)
     await interaction.channel.send(embed=embed, view=ViewVerificar())
-    await interaction.response.send_message("✅ Painel de verificação enviado!", ephemeral=True)
+    await interaction.response.send_message("✅ Painel enviado!", ephemeral=True)
 
-# ==================== /SETUP (cria os canais de logs e tickets) ====================
-async def criar_canal_publico(guild, nome, topico):
-    """Canal que todo mundo lê, mas só o bot escreve (boas-vindas, sugestões)."""
-    permissoes = {
-        guild.default_role: discord.PermissionOverwrite(send_messages=False, create_public_threads=False),
-        guild.me: discord.PermissionOverwrite(send_messages=True, embed_links=True, attach_files=True, add_reactions=True),
-    }
-    return await guild.create_text_channel(nome, overwrites=permissoes, topic=topico, reason="Canal criado pelo /setup")
-
-@comando(name="setup", description="Cria os canais de logs e tickets do bot (privados, só a staff vê).")
-@app_commands.describe(publicos="Também cria #boas-vindas e #sugestoes (públicos, só leitura)")
+@comando(name="setup", description="Cria os canais de logs (privados).")
 @exige(administrator=True)
-async def setup_slash(interaction: discord.Interaction, publicos: bool = False):
+async def setup_slash(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
-    guild = interaction.guild
-    criados, achados, falhas = [], [], []
-    for tipo, (_, nome, _, _) in CANAIS_LOG.items():
-        bot.falha_log.pop(tipo, None)   # no /setup sempre tenta de novo
-        antes = achar_canal_log(guild, tipo)
-        canal = await obter_canal_log(guild, tipo, criar=True)
-        if canal is None:
-            falhas.append(f"`{nome}`")
-        elif antes is None:
-            criados.append(canal.mention)
-        else:
-            achados.append(canal.mention)
-    if publicos:
-        extras = (
-            ("boas-vindas", "Mensagens de boas-vindas aos novos membros.", ("boas-vindas", "bem-vindo")),
-            ("sugestoes", "Sugestões dos membros (use /sugestao).", ("sugest",)),
-        )
-        for nome, topico, busca in extras:
-            existente = achar_canal_por_nome(guild, busca, publico=True)
-            if existente:
-                achados.append(existente.mention)
-                continue
-            try:
-                criados.append((await criar_canal_publico(guild, nome, topico)).mention)
-            except discord.HTTPException:
-                falhas.append(f"`{nome}`")
-    partes = []
-    if criados:
-        partes.append("✅ **Criei:** " + ", ".join(criados))
-    if achados:
-        partes.append("📌 **Já existiam (vou usar esses):** " + ", ".join(achados))
-    if falhas:
-        partes.append("⚠️ **Não consegui criar:** " + ", ".join(falhas) + " — confira se o bot tem a permissão Gerenciar Canais.")
-    partes.append("🎫 Os tickets nascem na categoria **TICKETS** (ou na que você colocou nos IDs do topo do arquivo).")
-    await interaction.followup.send("\n".join(partes))
+    criados = []
+    for tipo in CANAIS_LOG:
+        bot.falha_log.pop(tipo, None)
+        if achar_canal_log(interaction.guild, tipo) is None:
+            c = await obter_canal_log(interaction.guild, tipo, criar=True)
+            if c:
+                criados.append(c.mention)
+    await interaction.followup.send("✅ Setup concluído!" + (f" Criados: {', '.join(criados)}" if criados else ""))
 
-# ==================== INFORMAÇÕES ====================
-@comando(name="avatar", description="Mostra a foto de perfil de alguém.")
-@app_commands.describe(membro="De quem (vazio = você)")
+@comando(name="avatar", description="Mostra o avatar de alguém.")
 async def avatar_slash(interaction: discord.Interaction, membro: Optional[discord.Member] = None):
     alvo = membro or interaction.user
     embed = discord.Embed(title=f"🖼️ Avatar de {alvo.display_name}", color=COR)
@@ -4571,88 +3321,46 @@ async def avatar_slash(interaction: discord.Interaction, membro: Optional[discor
     await interaction.response.send_message(embed=embed)
 
 @comando(name="userinfo", description="Mostra informações de um membro.")
-@app_commands.describe(membro="De quem (vazio = você)")
 async def userinfo_slash(interaction: discord.Interaction, membro: Optional[discord.Member] = None):
     alvo = membro or interaction.user
-    cor = alvo.color if alvo.color.value else discord.Colour(COR)
-    embed = discord.Embed(title=f"👤 {alvo.display_name}", color=cor)
+    embed = discord.Embed(title=f"👤 {alvo.display_name}", color=alvo.color if alvo.color.value else discord.Colour(COR))
     embed.set_thumbnail(url=alvo.display_avatar.url)
     embed.add_field(name="🆔 ID", value=f"`{alvo.id}`", inline=True)
     embed.add_field(name="📅 Conta criada", value=discord.utils.format_dt(alvo.created_at, "R"), inline=True)
-    if alvo.joined_at:
-        embed.add_field(name="📥 Entrou", value=discord.utils.format_dt(alvo.joined_at, "R"), inline=True)
-    cargos = [r.mention for r in reversed(alvo.roles) if not r.is_default()][:15]
-    embed.add_field(name="🏷️ Cargos", value=" ".join(cargos) or "nenhum", inline=False)
-    if alvo.premium_since:
-        embed.add_field(name="💎 Booster desde", value=discord.utils.format_dt(alvo.premium_since, "R"), inline=True)
-    if alvo.is_timed_out():
-        embed.add_field(name="🔇 Silenciado até", value=discord.utils.format_dt(alvo.timed_out_until, "f"), inline=True)
     registro = bot.banco.dados["xp"].get(str(alvo.id))
     if registro:
         embed.add_field(name="⭐ Nível", value=f"{calcular_nivel(registro[0])[0]} ({registro[0]} XP)", inline=True)
-    if eh_staff(interaction.user):
-        embed.add_field(name="⚠️ Warns ativos", value=str(len(warns_ativos(alvo.id))), inline=True)
     await interaction.response.send_message(embed=embed)
 
 @comando(name="serverinfo", description="Mostra informações do servidor.")
 async def serverinfo_slash(interaction: discord.Interaction):
     g = interaction.guild
-    humanos = sum(1 for m in g.members if not m.bot)
     embed = discord.Embed(title=f"🏰 {g.name}", color=COR)
     if g.icon:
         embed.set_thumbnail(url=g.icon.url)
     embed.add_field(name="👑 Dono", value=f"<@{g.owner_id}>", inline=True)
-    embed.add_field(name="📅 Criado", value=discord.utils.format_dt(g.created_at, "R"), inline=True)
-    embed.add_field(name="👥 Membros", value=f"{g.member_count} ({humanos} pessoas • {len(g.members) - humanos} bots)", inline=True)
-    embed.add_field(name="💬 Canais", value=f"{len(g.text_channels)} de texto • {len(g.voice_channels)} de voz • {len(g.categories)} categorias", inline=False)
-    embed.add_field(name="🏷️ Cargos", value=str(len(g.roles)), inline=True)
-    embed.add_field(name="😀 Emojis", value=str(len(g.emojis)), inline=True)
-    embed.add_field(name="💎 Impulsos", value=f"{g.premium_subscription_count} (nível {g.premium_tier})", inline=True)
+    embed.add_field(name="👥 Membros", value=str(g.member_count), inline=True)
     await interaction.response.send_message(embed=embed)
 
-# ==================== MENSAGENS DO BOT (STAFF) ====================
-@comando(name="say", description="Faz o bot enviar uma mensagem em um canal.")
-@app_commands.describe(mensagem="Texto (use \\n para pular linha)", canal="Canal (vazio = este)")
+@comando(name="say", description="Faz o bot enviar uma mensagem.")
 @exige(manage_messages=True)
 async def say_slash(interaction: discord.Interaction, mensagem: app_commands.Range[str, 1, 1900], canal: Optional[discord.TextChannel] = None):
     destino = canal or interaction.channel
-    try:
-        await destino.send(mensagem.replace("\\n", "\n"), allowed_mentions=discord.AllowedMentions.none())
-    except discord.HTTPException:
-        await interaction.response.send_message(f"❌ Não consegui enviar em {destino.mention}. Confira as permissões do bot.", ephemeral=True)
-        return
-    await interaction.response.send_message(f"✅ Mensagem enviada em {destino.mention}.", ephemeral=True)
+    await destino.send(mensagem.replace("\\n", "\n"), allowed_mentions=discord.AllowedMentions.none())
+    await interaction.response.send_message(f"✅ Enviado em {destino.mention}.", ephemeral=True)
 
-@comando(name="embed", description="Envia um embed personalizado em um canal.")
-@app_commands.describe(
-    titulo="Título", descricao="Texto (use \\n para pular linha)",
-    cor="Cor em hexadecimal, ex.: #950606 (vazio = cor padrão)", imagem="Link de uma imagem grande (opcional)",
-    canal="Canal (vazio = este)"
-)
+@comando(name="embed", description="Envia um embed personalizado.")
 @exige(manage_messages=True)
-async def embed_slash(interaction: discord.Interaction, titulo: app_commands.Range[str, 1, 250],
-                      descricao: app_commands.Range[str, 1, 3500], cor: Optional[str] = None,
+async def embed_slash(interaction: discord.Interaction, titulo: str, descricao: str, cor: Optional[str] = None,
                       imagem: Optional[str] = None, canal: Optional[discord.TextChannel] = None):
-    valor_cor = COR
-    if cor:
-        try:
-            valor_cor = int(cor.strip().lstrip("#"), 16)
-        except ValueError:
-            valor_cor = -1
-        if not 0 <= valor_cor <= 0xFFFFFF:
-            await interaction.response.send_message("❌ Cor inválida. Use hexadecimal, tipo `#950606`.", ephemeral=True)
-            return
+    valor_cor = int(cor.strip().lstrip("#"), 16) if cor else COR
     embed = discord.Embed(title=titulo, description=descricao.replace("\\n", "\n"), color=valor_cor)
     if imagem and imagem.lower().startswith(("http://", "https://")):
         embed.set_image(url=imagem)
-    destino = canal or interaction.channel
-    try:
-        await destino.send(embed=embed)
-    except discord.HTTPException:
-        await interaction.response.send_message(f"❌ Não consegui enviar em {destino.mention}. Confira as permissões do bot.", ephemeral=True)
-        return
-    await interaction.response.send_message(f"✅ Embed enviado em {destino.mention}.", ephemeral=True)
+    await (canal or interaction.channel).send(embed=embed)
+    await interaction.response.send_message("✅ Embed enviado!", ephemeral=True)
 
+# ==================== /cargofixo ====================
 cargofixo_grupo = app_commands.Group(
     name="cargofixo", description="Cargos que voltam quando a pessoa sai e entra", guild_only=True,
     default_permissions=discord.Permissions(manage_roles=True)
@@ -4662,54 +3370,33 @@ cargofixo_grupo = app_commands.Group(
 @exige_exec(manage_roles=True)
 async def cargofixo_adicionar(interaction: discord.Interaction, cargo: discord.Role):
     await interaction.response.defer(ephemeral=True)
-    if not bot.banco_carregado:
-        await interaction.followup.send("⏳ O banco ainda não carregou. Tente de novo.")
-        return
-    if not cargo_seguro(interaction.guild, cargo):
-        await interaction.followup.send("❌ Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa.")
+    if not bot.banco_carregado or not cargo_seguro(interaction.guild, cargo):
+        await interaction.followup.send("❌ Não posso usar esse cargo agora.")
         return
     lista = bot.banco.dados.setdefault("cargos_fixos", [])
-    if cargo.id in lista:
-        await interaction.followup.send("ℹ️ Esse cargo já está na lista.")
-        return
-    lista.append(cargo.id)
-    await bot.banco.salvar(interaction.guild)
+    if cargo.id not in lista:
+        lista.append(cargo.id)
+        await bot.banco.salvar(interaction.guild)
     await interaction.followup.send(f"✅ {cargo.mention} adicionado.")
 
 @cargofixo_grupo.command(name="listar", description="Mostra os cargos da lista.")
 @exige_exec(manage_roles=True)
 async def cargofixo_listar(interaction: discord.Interaction):
-    if not bot.banco_carregado:
-        await interaction.response.send_message("⏳ O banco ainda não carregou. Tente de novo.", ephemeral=True)
-        return
     lista = bot.banco.dados.setdefault("cargos_fixos", [])
-    texto = "\n".join(f"• <@&{i}>" for i in lista) or "Nenhum cargo na lista."
-    await interaction.response.send_message(f"🔁 **Cargos fixos:**\n{texto}"[:1900], ephemeral=True)
+    await interaction.response.send_message("\n".join(f"• <@&{i}>" for i in lista) or "Nenhum.", ephemeral=True)
 
 @cargofixo_grupo.command(name="remover", description="Tira um cargo da lista.")
 @exige_exec(manage_roles=True)
 async def cargofixo_remover(interaction: discord.Interaction, cargo: discord.Role):
     await interaction.response.defer(ephemeral=True)
-    if not bot.banco_carregado or cargo.id not in bot.banco.dados.setdefault("cargos_fixos", []):
-        await interaction.followup.send("ℹ️ Esse cargo não está na lista (ou o banco não carregou).")
-        return
-    bot.banco.dados.setdefault("cargos_fixos", []).remove(cargo.id)
-    await bot.banco.salvar(interaction.guild)
+    lista = bot.banco.dados.setdefault("cargos_fixos", [])
+    if cargo.id in lista:
+        lista.remove(cargo.id)
+        await bot.banco.salvar(interaction.guild)
     await interaction.followup.send(f"✅ {cargo.mention} removido.")
 
 # ==================== COMANDOS POR PREFIXO ( ! e ? ) ====================
-# COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
-# Não é para rodar este arquivo sozinho.
-from types import SimpleNamespace
-
-bot.command_prefix = ("!", "?")
 SEM_MOTIVO = "Sem motivo especificado"
-
-@bot.listen("on_message")
-async def processar_prefixo(message):
-    # Necessário porque o seu @bot.event on_message substitui o processamento padrão de comandos
-    if message.guild and message.guild.id == GUILD_ID:
-        await bot.process_commands(message)
 
 async def responder(ctx, texto):
     try:
@@ -4718,7 +3405,6 @@ async def responder(ctx, texto):
         pass
 
 async def pode_punir(ctx, alvo):
-    """Mesma checagem de hierarquia dos comandos de barra."""
     erro = checar_hierarquia(SimpleNamespace(guild=ctx.guild, user=ctx.author), alvo)
     if erro:
         await responder(ctx, f"❌ {erro}")
@@ -4728,72 +3414,46 @@ async def pode_punir(ctx, alvo):
 @commands.guild_only()
 @commands.has_permissions(moderate_members=True)
 async def prefixo_mute(ctx, membro: discord.Member, tempo: str = "10m", *, motivo: str = ""):
-    # "?mute @x 30" = 30 minutos | "30m", "2h", "1d" | sem tempo = 10 minutos
     segundos = int(tempo) * 60 if tempo.isdecimal() else parse_duracao(tempo)
-    if segundos is None:   # não era um tempo: faz parte do motivo
+    if segundos is None:
         motivo, segundos = f"{tempo} {motivo}".strip(), 600
     if not await pode_punir(ctx, membro):
         return
     minutos = max(1, min(segundos // 60, 40320))
     ok = await aplicar_mute(ctx.guild, membro, ctx.author, minutos, motivo or SEM_MOTIVO, "Mute (Comando)")
-    await responder(ctx, f"✅ {membro.mention} foi silenciado por {formatar_duracao(minutos)}." if ok
-                    else "❌ Não consegui silenciar. Confira o cargo e as permissões do bot.")
+    await responder(ctx, f"✅ {membro.mention} silenciado por {formatar_duracao(minutos)}." if ok else "❌ Falha ao silenciar.")
 
 @bot.command(name="unmute", aliases=["desmutar"])
 @commands.guild_only()
 @commands.has_permissions(moderate_members=True)
 async def prefixo_unmute(ctx, membro: discord.Member):
-    if not await pode_punir(ctx, membro):
+    if not await pode_punir(ctx, membro) or not membro.is_timed_out():
         return
-    if not membro.is_timed_out():
-        await responder(ctx, "ℹ️ Esse membro não está silenciado.")
-        return
-    try:
-        await membro.timeout(None, reason=f"{ctx.author.name} | Unmute")
-    except discord.HTTPException:
-        await responder(ctx, "❌ Não consegui remover o silenciamento.")
-        return
-    await log_punicao(ctx.guild, membro, ctx.author, "Desmutado (Comando)", "Silenciamento removido por comando.", tipo="mute")
-    await responder(ctx, f"✅ {membro.mention} não está mais silenciado.")
+    await membro.timeout(None, reason=f"{ctx.author.name} | Unmute")
+    await responder(ctx, f"✅ {membro.mention} desmutado.")
 
 @bot.command(name="kick", aliases=["expulsar"])
 @commands.guild_only()
 @commands.has_permissions(kick_members=True)
 async def prefixo_kick(ctx, membro: discord.Member, *, motivo: str = SEM_MOTIVO):
-    if not await pode_punir(ctx, membro):
-        return
-    if await executar_expulsao(ctx.guild, membro, ctx.author, motivo, "Expulsão (Comando)"):
+    if await pode_punir(ctx, membro) and await executar_expulsao(ctx.guild, membro, ctx.author, motivo, "Expulsão (Comando)"):
         await responder(ctx, f"👢 {membro.mention} foi expulso.")
-        await contar_acao_staff(ctx.guild, ctx.author, "kick", membro.id)   # anti-nuke
-    else:
-        await responder(ctx, "❌ Não consegui expulsar. Confira o cargo do bot.")
+        await contar_acao_staff(ctx.guild, ctx.author, "kick", membro.id)
 
 @bot.command(name="ban", aliases=["banir"])
 @commands.guild_only()
 @commands.has_permissions(ban_members=True)
 async def prefixo_ban(ctx, usuario: discord.User, *, motivo: str = SEM_MOTIVO):
     alvo = ctx.guild.get_member(usuario.id) or usuario
-    if not await pode_punir(ctx, alvo):
-        return
-    if await executar_banimento(ctx.guild, alvo, ctx.author, motivo, "Banimento (Comando)"):
+    if await pode_punir(ctx, alvo) and await executar_banimento(ctx.guild, alvo, ctx.author, motivo, "Banimento (Comando)"):
         await responder(ctx, f"🔨 {usuario.mention} foi banido.")
-        await contar_acao_staff(ctx.guild, ctx.author, "ban", usuario.id)   # anti-nuke
-    else:
-        await responder(ctx, "❌ Não consegui banir. Confira o cargo do bot.")
+        await contar_acao_staff(ctx.guild, ctx.author, "ban", usuario.id)
 
 @bot.command(name="unban", aliases=["desbanir"])
 @commands.guild_only()
 @commands.has_permissions(ban_members=True)
 async def prefixo_unban(ctx, usuario: discord.User, *, motivo: str = SEM_MOTIVO):
-    try:
-        await ctx.guild.unban(usuario, reason=f"{ctx.author.name} | {motivo}"[:480])
-    except discord.NotFound:
-        await responder(ctx, "ℹ️ Esse usuário não está banido.")
-        return
-    except discord.HTTPException:
-        await responder(ctx, "❌ Não consegui desbanir.")
-        return
-    await log_punicao(ctx.guild, usuario, ctx.author, "Desbanimento (Comando)", motivo)
+    await ctx.guild.unban(usuario, reason=f"{ctx.author.name} | {motivo}"[:480])
     await responder(ctx, f"✅ `{usuario.id}` foi desbanido.")
 
 @bot.command(name="warn", aliases=["avisar"])
@@ -4804,250 +3464,111 @@ async def prefixo_warn(ctx, membro: discord.Member, *, motivo: str):
         return
     await registrar_warn(ctx.guild, membro.id, ctx.author.id, motivo)
     total = len(warns_ativos(membro.id))
-    try:
-        await membro.send(f"⚠️ **{NOME_SERVIDOR}** — você recebeu um aviso (warn #{total}).\n**Motivo:** {motivo}"[:1900])
-    except discord.HTTPException:
-        pass
-    await log_punicao(ctx.guild, membro, ctx.author, f"Warn #{total}", motivo, tipo="mute")
     extra = await escalar_warn(ctx.guild, membro, total)
     await responder(ctx, f"⚠️ {membro.mention} recebeu o warn **#{total}**.{extra}")
-
-@bot.command(name="warns")
-@commands.guild_only()
-@commands.has_permissions(moderate_members=True)
-async def prefixo_warns(ctx, membro: discord.Member):
-    lista = warns_ativos(membro.id)
-    if not lista:
-        await responder(ctx, f"✅ {membro.mention} não tem warns ativos.")
-        return
-    linhas = [f"**#{i}** — <t:{w['quando']}:d> por <@{w['staff']}>: {w['motivo'][:100]}" for i, w in enumerate(lista[:15], 1)]
-    await responder(ctx, f"⚠️ **{len(lista)} warn(s)** de {membro.mention}:\n" + "\n".join(linhas))
-
-@bot.command(name="limparwarns", aliases=["limpar_warns"])
-@commands.guild_only()
-@commands.has_permissions(administrator=True)
-async def prefixo_limpar_warns(ctx, membro: discord.Member):
-    n = await limpar_warns(membro.id)
-    await responder(ctx, f"🧹 {n} warn(s) de {membro.mention} apagado(s).")
 
 @bot.command(name="limpar", aliases=["clear"])
 @commands.guild_only()
 @commands.has_permissions(manage_messages=True)
 async def prefixo_limpar(ctx, quantidade: int):
-    if not 1 <= quantidade <= 100:
-        await responder(ctx, "❌ Use um número de 1 a 100.")
-        return
-    try:
-        apagadas = await ctx.channel.purge(limit=quantidade + 1)   # +1 = a própria mensagem do comando
-    except discord.HTTPException:
-        await responder(ctx, "❌ Não consegui apagar. Confira a permissão Gerenciar Mensagens.")
-        return
-    await ctx.send(f"🧹 {max(0, len(apagadas) - 1)} mensagem(ns) apagada(s).", delete_after=5)
+    if 1 <= quantidade <= 100:
+        apagadas = await ctx.channel.purge(limit=quantidade + 1)
+        await ctx.send(f"🧹 {max(0, len(apagadas) - 1)} apagada(s).", delete_after=5)
 
 @bot.command(name="ajuda", aliases=["help"])
 @commands.guild_only()
 @commands.has_permissions(moderate_members=True)
 async def prefixo_ajuda(ctx):
-    await responder(ctx, (
-        "🛡️ **Comandos (use ! ou ?)**\n"
-        "`?mute @membro [30m/2h/1d] [motivo]`\n`?unmute @membro`\n"
-        "`?kick @membro [motivo]`\n`?ban @membro ou ID [motivo]`\n`?unban ID [motivo]`\n"
-        "`?warn @membro motivo`\n`?warns @membro`\n`?limparwarns @membro`\n`?limpar 20`"
-    ))
+    await responder(ctx, f"🛡️ **Comandos {NOME_SERVIDOR} (! ou ?)**\n`?mute`, `?unmute`, `?kick`, `?ban`, `?unban`, `?warn`, `?limpar`")
 
-@bot.event
-async def on_command_error(ctx, erro):
-    if isinstance(erro, commands.CommandNotFound):
-        return   # mensagens tipo "!!!" ou "??" não geram resposta
-    if isinstance(erro, commands.MissingPermissions):
-        await responder(ctx, "❌ Você não tem permissão para usar esse comando.")
-    elif isinstance(erro, (commands.MissingRequiredArgument, commands.BadArgument)):
-        await responder(ctx, "❌ Faltou algo ou não achei o usuário. Veja como usar em `?ajuda`.")
-    elif not isinstance(erro, commands.CheckFailure):
-        print(f"[ERRO] {ctx.prefix}{ctx.command}: {erro!r}")
-        await responder(ctx, "❌ Deu um erro inesperado. Veja o console do bot.")
-
-@bot.listen("on_command_completion")
-async def log_comando_prefixo(ctx):
-    await enviar_log(ctx.guild, "geral", "⌨️ Comando usado",
-                     f"👤 {ctx.author.mention} usou em {ctx.channel.mention}\n{bloco(ctx.message.content, 300)}",
-                     usuario=ctx.author)
-    
-    # ==================== /temp cargo e /set cargo ====================
-# COLE este bloco inteiro no seu arquivo do bot, logo ACIMA do primeiro "# ===================== INÍCIO".
-
-# 👇 COLE AQUI o ID do(s) cargo(s) da staff que pode usar esses comandos. Ex.: {1419480774964674660}
+# ==================== /temp cargo e /set cargo ====================
 CARGOS_QUE_GERENCIAM = {1419480774964674660}
 
 def pode_gerenciar_cargos():
     async def checar(interaction: discord.Interaction):
-        membro = interaction.user
-        if membro.id == interaction.guild.owner_id:   # o dono sempre pode
-            return True
-        return any(r.id in CARGOS_QUE_GERENCIAM for r in membro.roles)
+        return interaction.user.id == interaction.guild.owner_id or any(r.id in CARGOS_QUE_GERENCIAM for r in interaction.user.roles)
     return app_commands.check(checar)
 
 temp_grupo = app_commands.Group(name="temp", description="Cargos temporários", guild_only=True)
 set_grupo = app_commands.Group(name="set", description="Dar ou tirar cargos", guild_only=True)
 
 def cargos_temp():
-    return bot.banco.dados.setdefault("cargos_temp", {})   # "membro:cargo" -> quando acaba
+    return bot.banco.dados.setdefault("cargos_temp", {})
 
 async def validar_cargo(interaction, membro, cargo):
-    """Responde com o erro e devolve False se o cargo não puder ser usado."""
     guild, autor = interaction.guild, interaction.user
-    erro = None
-    if not bot.banco_carregado:
-        erro = "O bot ainda está carregando. Tente de novo em alguns segundos."
-    elif not cargo_seguro(guild, cargo):
-        erro = "Não posso usar esse cargo: está acima do meu, é de integração ou tem permissão perigosa."
-    elif autor.id != guild.owner_id and cargo >= autor.top_role:
-        erro = "Você só pode mexer em cargos abaixo do seu cargo mais alto."
-    elif autor.id != guild.owner_id and cargo.id in CARGOS_QUE_GERENCIAM:
-        erro = "Só o dono pode dar ou tirar o cargo que libera esses comandos."
-    if erro:
-        await interaction.followup.send(f"❌ {erro}")
-    return erro is None
-
-async def registrar_uso(interaction, titulo, texto):
-    await enviar_log(interaction.guild, "membros", titulo,
-                     f"{texto}\n👮 **Por:** {interaction.user.mention}", usuario=interaction.user)
+    if not bot.banco_carregado or not cargo_seguro(guild, cargo):
+        await interaction.followup.send("❌ Não posso usar esse cargo.")
+        return False
+    if autor.id != guild.owner_id and cargo >= autor.top_role:
+        await interaction.followup.send("❌ Você só pode mexer em cargos abaixo do seu.")
+        return False
+    return True
 
 @temp_grupo.command(name="cargo", description="Dá um cargo por um tempo determinado.")
-@app_commands.describe(membro="Quem recebe", cargo="Qual cargo", tempo="Ex.: 30m, 12h, 7d, 4w, 1d12h")
 @pode_gerenciar_cargos()
 async def temp_cargo(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role, tempo: str):
     await interaction.response.defer(ephemeral=True)
     segundos = parse_duracao(tempo)
-    if segundos is None or not 60 <= segundos <= 365 * 86400:
-        await interaction.followup.send("❌ Tempo inválido. Use `30m`, `12h`, `7d`... (de 1 minuto a 365 dias).")
+    if not segundos or not await validar_cargo(interaction, membro, cargo):
         return
-    if not await validar_cargo(interaction, membro, cargo):
-        return
-    chave = f"{membro.id}:{cargo.id}"
-    if cargo in membro.roles and chave not in cargos_temp():
-        await interaction.followup.send("❌ Essa pessoa já tem o cargo de forma permanente. Tire com `/set remover` antes.")
-        return
-    if cargo.id in bot.banco.dados.get("cargos_fixos", []):
-        await interaction.followup.send("❌ Esse cargo está no `/cargofixo`, então não pode ser temporário.")
-        return
-    try:
-        await membro.add_roles(cargo, reason=f"Cargo temporário por {interaction.user.name}")
-    except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui dar o cargo.")
-        return
+    await membro.add_roles(cargo, reason=f"Cargo temporário por {interaction.user.name}")
     fim = int(time.time()) + segundos
-    cargos_temp()[chave] = fim   # se já existia, o tempo é substituído
+    cargos_temp()[f"{membro.id}:{cargo.id}"] = fim
     await bot.banco.salvar(interaction.guild)
-    await interaction.followup.send(f"✅ {membro.mention} recebeu {cargo.mention}. Acaba <t:{fim}:R> (<t:{fim}:f>).")
-    await registrar_uso(interaction, "⏳ Cargo temporário", f"{membro.mention} recebeu {cargo.mention} até <t:{fim}:f>.")
+    await interaction.followup.send(f"✅ {membro.mention} recebeu {cargo.mention} até <t:{fim}:f>.")
 
-@temp_grupo.command(name="listar", description="Mostra os cargos temporários ativos.")
-@pode_gerenciar_cargos()
-async def temp_listar(interaction: discord.Interaction):
-    linhas = []
-    for chave, fim in sorted(cargos_temp().items(), key=lambda x: x[1])[:25]:
-        uid, cid = chave.split(":")
-        linhas.append(f"• <@{uid}> — <@&{cid}> — acaba <t:{fim}:R>")
-    await interaction.response.send_message("\n".join(linhas) or "Nenhum cargo temporário.", ephemeral=True)
-
-@set_grupo.command(name="cargo", description="Dá um cargo permanente a alguém.")
+@set_grupo.command(name="cargo", description="Dá um cargo permanente.")
 @pode_gerenciar_cargos()
 async def set_cargo(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role):
     await interaction.response.defer(ephemeral=True)
     if not await validar_cargo(interaction, membro, cargo):
         return
-    try:
-        await membro.add_roles(cargo, reason=f"/set cargo por {interaction.user.name}")
-    except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui dar o cargo.")
-        return
-    if cargos_temp().pop(f"{membro.id}:{cargo.id}", None):   # virou permanente
-        await bot.banco.salvar(interaction.guild)
+    await membro.add_roles(cargo, reason=f"/set cargo por {interaction.user.name}")
     await interaction.followup.send(f"✅ {membro.mention} recebeu {cargo.mention}.")
-    await registrar_uso(interaction, "🏷️ Cargo setado", f"{membro.mention} recebeu {cargo.mention}.")
 
-@set_grupo.command(name="remover", description="Tira um cargo de alguém (permanente ou temporário).")
+@set_grupo.command(name="remover", description="Tira um cargo.")
 @pode_gerenciar_cargos()
 async def set_remover(interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role):
     await interaction.response.defer(ephemeral=True)
     if not await validar_cargo(interaction, membro, cargo):
         return
-    try:
-        await membro.remove_roles(cargo, reason=f"/set remover por {interaction.user.name}")
-    except discord.HTTPException:
-        await interaction.followup.send("❌ Não consegui tirar o cargo.")
-        return
-    if cargos_temp().pop(f"{membro.id}:{cargo.id}", None):
-        await bot.banco.salvar(interaction.guild)
+    await membro.remove_roles(cargo, reason=f"/set remover por {interaction.user.name}")
     await interaction.followup.send(f"✅ {cargo.mention} removido de {membro.mention}.")
-    await registrar_uso(interaction, "➖ Cargo removido", f"{membro.mention} perdeu {cargo.mention}.")
 
 bot.tree.add_command(temp_grupo, guild=GUILD_OBJ)
 bot.tree.add_command(set_grupo, guild=GUILD_OBJ)
+bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
 
 @tasks.loop(seconds=30)
 async def vencer_cargos_temp():
-    """Tira os cargos vencidos (funciona mesmo depois de reiniciar o bot)."""
     guild = bot.get_guild(GUILD_ID)
     if not bot.banco_carregado or guild is None:
         return
-    try:
-        for chave, fim in list(cargos_temp().items()):
-            if fim > time.time():
+    for chave, fim in list(cargos_temp().items()):
+        if fim > time.time():
+            continue
+        uid, cid = map(int, chave.split(":"))
+        membro, cargo = guild.get_member(uid), guild.get_role(cid)
+        if membro and cargo and cargo in membro.roles:
+            try:
+                await membro.remove_roles(cargo, reason="Cargo temporário venceu")
+            except discord.HTTPException:
                 continue
-            uid, cid = map(int, chave.split(":"))
-            membro, cargo = guild.get_member(uid), guild.get_role(cid)
-            if membro and cargo and cargo in membro.roles:
-                try:
-                    await membro.remove_roles(cargo, reason="Cargo temporário venceu")
-                except discord.HTTPException as e:
-                    print(f"[Aviso] Não consegui tirar o cargo temporário de {membro}: {e}")
-                    continue   # tenta de novo daqui a 30s
-                await enviar_log(guild, "membros", "⌛ Cargo temporário venceu",
-                                 f"{membro.mention} perdeu {cargo.mention}.", usuario=membro)
-            cargos_temp().pop(chave, None)
-            bot.banco.sujo = True
-    except Exception as e:
-        print(f"[Aviso] Erro nos cargos temporários: {e!r}")
+        cargos_temp().pop(chave, None)
+        bot.banco.sujo = True
 
 @bot.listen("on_ready")
 async def iniciar_cargos_temp():
     if not vencer_cargos_temp.is_running():
         vencer_cargos_temp.start()
 
-@bot.listen("on_member_join")
-async def devolver_cargo_temp(membro):
-    """Saiu e voltou antes de vencer: recebe o cargo temporário de novo."""
-    if membro.guild.id != GUILD_ID or not bot.banco_carregado:
-        return
-    for chave, fim in list(cargos_temp().items()):
-        uid, cid = map(int, chave.split(":"))
-        cargo = membro.guild.get_role(cid)
-        if uid == membro.id and fim > time.time() and cargo and cargo_seguro(membro.guild, cargo):
-            try:
-                await membro.add_roles(cargo, reason="Cargo temporário ainda ativo")
-            except discord.HTTPException:
-                pass
-
 # ===================== INÍCIO =====================
 if __name__ == "__main__":
     if not GUILD_ID:
-        raise SystemExit("❌ Preencha o GUILD_ID (ID do servidor K7NG) no topo do arquivo antes de ligar o bot.")
+        raise SystemExit("❌ Preencha o GUILD_ID (ID do servidor KNIGHT STORE) no topo do arquivo antes de ligar o bot.")
     TOKEN = os.getenv("TOKEN")
     if not TOKEN:
-        raise SystemExit("❌ Variável de ambiente TOKEN não encontrada (coloque o token do bot nela).")
+        raise SystemExit("❌ Variável de ambiente TOKEN não encontrada.")
     Thread(target=run_server, daemon=True).start()
-    bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
-    bot.run(TOKEN)
-
-# ===================== INÍCIO =====================
-if __name__ == "__main__":
-    if not GUILD_ID:
-        raise SystemExit("❌ Preencha o GUILD_ID (ID do servidor K7NG) no topo do arquivo antes de ligar o bot.")
-    TOKEN = os.getenv("TOKEN")
-    if not TOKEN:
-        raise SystemExit("❌ Variável de ambiente TOKEN não encontrada (coloque o token do bot nela).")
-    Thread(target=run_server, daemon=True).start()
-    bot.tree.add_command(cargofixo_grupo, guild=GUILD_OBJ)
     bot.run(TOKEN)
